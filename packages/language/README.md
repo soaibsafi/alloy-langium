@@ -1,11 +1,23 @@
-# alloy-language
+# @se-buw/alloy-language
 
-The Alloy 6 language implementation: grammar, scoping, type checking, validation and LSP services. It has no Node.js dependencies and runs in the browser as well.
+The Alloy 6 language implementation: grammar, scoping, type checking, validation and LSP services. It has no Node.js dependencies and runs in both Node.js and browsers.
+
+## Installation
+
+```bash
+npm install @se-buw/alloy-language langium vscode-languageserver
+```
+
+## Usage
 
 ```ts
-import { createAlloyServices } from 'alloy-language';
+import { createAlloyServices } from '@se-buw/alloy-language';
 const { shared, Alloy } = createAlloyServices({ connection, ...fileSystem });
 ```
+
+The TextMate grammar is also exported at `@se-buw/alloy-language/syntaxes/alloy.tmLanguage.json`.
+
+See the [repository README](https://github.com/soaibsafi/alloy-langium#readme) for features and architecture.
 
 ## Layout
 
