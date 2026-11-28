@@ -1,4 +1,4 @@
-import { createAlloyServices } from 'alloy-language';
+import { createAlloyServices } from '@se-buw/alloy-language';
 import { NodeFileSystem } from 'langium/node';
 import chalk from 'chalk';
 import { performance } from 'node:perf_hooks';

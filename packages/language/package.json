@@ -1,23 +1,49 @@
 {
-    "name": "alloy-language",
-    "description": "The language specific package",
-    "version": "0.0.1",
+    "name": "@se-buw/alloy-language",
+    "description": "Langium-based language server, parser, type checker, and validator for Alloy 6",
+    "version": "0.1.0",
+    "license": "MIT",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/soaibsafi/alloy-langium.git",
+        "directory": "packages/language"
+    },
+    "homepage": "https://github.com/soaibsafi/alloy-langium#readme",
+    "bugs": {
+        "url": "https://github.com/soaibsafi/alloy-langium/issues"
+    },
+    "keywords": [
+        "alloy",
+        "alloy6",
+        "als",
+        "langium",
+        "lsp",
+        "language-server",
+        "formal-methods"
+    ],
     "type": "module",
+    "publishConfig": {
+        "access": "public"
+    },
     "engines": {
         "node": ">=20.10.0",
         "npm": ">=10.2.3"
     },
     "files": [
         "out",
-        "src"
+        "syntaxes",
+        "README.md",
+        "LICENSE"
     ],
     "main": "./out/index.js",
     "module": "./out/index.js",
+    "types": "./out/index.d.ts",
     "exports": {
         ".": {
             "types": "./out/index.d.ts",
             "default": "./out/index.js"
-        }
+        },
+        "./syntaxes/alloy.tmLanguage.json": "./syntaxes/alloy.tmLanguage.json"
     },
     "typesVersions": {
         "*": {
@@ -32,10 +58,12 @@
         "build:clean": "npm run clean && npm run build",
         "langium:generate": "langium generate && node patch-grammar.js",
         "langium:watch": "langium generate --watch",
+        "prepack": "npm run langium:generate && tsc -b tsconfig.src.json --force",
         "test": "vitest run"
     },
     "dependencies": {
-        "langium": "~4.2.0"
+        "langium": "~4.2.0",
+        "vscode-languageserver": "~9.0.1"
     },
     "devDependencies": {
         "langium-cli": "~4.2.0",

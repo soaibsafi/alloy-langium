@@ -1,5 +1,5 @@
-import type { AlloyModule } from 'alloy-language';
-import { createAlloyServices, AlloyLanguageMetaData } from 'alloy-language';
+import type { AlloyModule } from '@se-buw/alloy-language';
+import { createAlloyServices, AlloyLanguageMetaData } from '@se-buw/alloy-language';
 import chalk from 'chalk';
 import { Command } from 'commander';
 import { extractDocument } from './util.js';

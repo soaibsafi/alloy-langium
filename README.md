@@ -1,6 +1,6 @@
-
 <div align="center">
    <h1>Alloy Language Server & Tooling</h1>
+   <a href="https://www.npmjs.com/package/@se-buw/alloy-language"><img src="https://img.shields.io/npm/v/@se-buw/alloy-language" alt="npm version"></a>
   <img src="https://img.shields.io/badge/Langium-v4.1.0-blue.svg" alt="Langium v4.1.0">
    <img src="https://img.shields.io/badge/TypeScript-5.8.3-blue.svg" alt="TypeScript v5.8.3">
    <img src="https://img.shields.io/badge/Node.js-%3E%3D20.10.0-green.svg" alt="Node.js >=20.10.0">
@@ -9,9 +9,8 @@
 </div>
 
 ---
+
 A modern, high-performance Language Server Protocol (LSP) implementation, Command-Line Interface (CLI), and Visual Studio Code extension for the [Alloy Analyzer](https://alloytools.org/) formal specification language, powered by **Langium**.
-
-
 
 ## Overview & Key Features
 
@@ -32,14 +31,14 @@ This project is organized as a multi-package npm workspace:
 ```
 alloy-langium/
 ├── packages/
-│   ├── language/       # alloy-language: Core Langium grammar, AST, validation & scoping
+│   ├── language/       # @se-buw/alloy-language: Core Langium grammar, AST, validation & scoping
 │   ├── cli/            # alloy-cli: Command-line interface for validation, analysis & export
 │   └── extension/      # vscode-alloy-langium: VS Code language client & UI extension
 ├── resources/          # Alloy reference models and libraries
 └── tsconfig.build.json # TypeScript composite build configuration
 ```
 
-1. `packages/language` (`alloy-language`)
+1. `packages/language` (`@se-buw/alloy-language`)
 
 The foundational language core. Contains the Langium grammar (`alloy.langium`), generated AST types, DI module (`AlloyLanguageModule`), custom scoping provider (`AlloyScopeProvider`), validator (`AlloyValidator`), and comprehensive model analysis/complexity scoring algorithms.
 
@@ -50,6 +49,29 @@ A versatile CLI tool built with Commander.js and Chalk for interacting with Allo
 3. `packages/extension` (`vscode-alloy-langium`)
 
 The VS Code extension that connects to the language server via IPC. Contributes custom editor commands, an active status bar item, and output channel logging.
+
+---
+
+## Usage
+
+### Library / Language Server (`@se-buw/alloy-language`)
+
+```bash
+npm install @se-buw/alloy-language langium vscode-languageserver
+```
+
+```ts
+import { EmptyFileSystem } from "langium";
+import { startLanguageServer } from "langium/lsp";
+import { createConnection } from "vscode-languageserver/browser.js";
+import { createAlloyServices } from "@se-buw/alloy-language";
+
+const connection = createConnection(/* reader, writer */);
+const { shared } = createAlloyServices({ connection, ...EmptyFileSystem });
+startLanguageServer(shared);
+```
+
+Language ID is `alloy` (`.als`). The TextMate grammar is exported at `@se-buw/alloy-language/syntaxes/alloy.tmLanguage.json`.
 
 ---
 
@@ -85,7 +107,6 @@ The VS Code extension that connects to the language server via IPC. Contributes 
    Executes unit and integration tests across all packages (including 71+ language core tests analyzing 55+ formal specifications from the Alloy book).
 
 ---
-
 
 ## License
 
