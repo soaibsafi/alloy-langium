@@ -1,7 +1,7 @@
 {
     "name": "@se-buw/alloy-language",
     "description": "Langium-based language server, parser, type checker, and validator for Alloy 6",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "license": "MIT",
     "repository": {
         "type": "git",
@@ -61,13 +61,15 @@
         "prepack": "npm run langium:generate && tsc -b tsconfig.src.json --force",
         "test": "vitest run"
     },
-    "dependencies": {
-        "langium": "~4.2.0",
-        "vscode-languageserver": "~9.0.1"
+    "peerDependencies": {
+        "langium": "^4.2.0",
+        "vscode-languageserver": "^9.0.1"
     },
     "devDependencies": {
+        "langium": "~4.2.0",
         "langium-cli": "~4.2.0",
-        "vitest": "^4.1.12"
+        "vitest": "^4.1.12",
+        "vscode-languageserver": "~9.0.1"
     },
     "volta": {
         "node": "20.19.2",
