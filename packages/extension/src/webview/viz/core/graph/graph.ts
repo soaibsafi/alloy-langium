@@ -648,6 +648,11 @@ export class GraphNode {
     }
 
     /** Null for the invisible dummy nodes inserted on long edges. */
+    /** The node's label lines, as given (for the DOT export). */
+    get labelLines(): readonly string[] {
+        return this.labels;
+    }
+
     get shape(): DotShape | null {
         return this._shape;
     }

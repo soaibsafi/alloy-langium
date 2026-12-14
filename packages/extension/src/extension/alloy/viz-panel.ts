@@ -57,6 +57,11 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
     // ------------------------------------------------------------------ commands
 
     /** Shows the results (the Analyzer's message pane). */
+    /** A visualizer keyboard shortcut; the webview checks it the way it enables its buttons. */
+    shortcut(mode: EnumerateMode): void {
+        this.post({ type: 'shortcut', mode });
+    }
+
     showResults(): void {
         const panel = this.ensurePanel(true);
         panel.reveal(panel.viewColumn ?? vscode.ViewColumn.Beside, false);
@@ -89,6 +94,7 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
                 entryId: entry.id,
                 xml: r.xml ?? '',
                 texts: r.texts ?? [],
+                tables: r.tables ?? [],
                 commandText: r.command.text,
                 commandLabel: r.command.label,
                 isCheck: r.command.check,
@@ -194,9 +200,49 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
             case 'alert':
                 void vscode.window.showErrorMessage(m.message);
                 break;
-            case 'saveFile':
-                await this.saveFile(m.fileName, m.data, m.encoding);
+            case 'saveFile': {
+                const saved = await this.saveFile(m.fileName, m.data, m.encoding, m.path);
+                if (m.requestId !== undefined) this.post({ type: 'fileSaved', requestId: m.requestId, path: saved });
                 break;
+            }
+            case 'pick': {
+                const items = m.options.map(label => ({ label, picked: label === m.defaultValue }));
+                const active = items.find(i => i.picked);
+                const qp = vscode.window.createQuickPick();
+                qp.title = m.title;
+                qp.items = items;
+                if (active) qp.activeItems = [active];
+                const value = await new Promise<string | undefined>(resolve => {
+                    qp.onDidAccept(() => resolve(qp.selectedItems[0]?.label));
+                    qp.onDidHide(() => resolve(undefined));
+                    qp.show();
+                });
+                qp.dispose();
+                this.post({ type: 'pickResult', requestId: m.requestId, value });
+                break;
+            }
+            case 'ask': {
+                const choice = await vscode.window.showWarningMessage(m.message, { modal: true }, ...m.buttons);
+                this.post({ type: 'askResult', requestId: m.requestId, choice });
+                break;
+            }
+            case 'openTextFile': {
+                const base = this.entry ? vscode.Uri.file(path.dirname(this.entry.file)) : undefined;
+                const picked = await vscode.window.showOpenDialog({
+                    title: m.title, canSelectMany: false, defaultUri: base, filters: { [m.title]: m.extensions }
+                });
+                const file = picked?.[0]?.fsPath;
+                let text: string | undefined;
+                if (file) {
+                    try {
+                        text = await fs.promises.readFile(file, 'utf8');
+                    } catch (error) {
+                        void vscode.window.showErrorMessage(`Cannot read ${file}: ${error instanceof Error ? error.message : String(error)}`);
+                    }
+                }
+                this.post({ type: 'fileOpened', requestId: m.requestId, path: text === undefined ? undefined : file, text });
+                break;
+            }
             case 'saveTheme': {
                 const themes = { ...this.context.globalState.get<Record<string, unknown>>(THEMES_KEY, {}) };
                 delete themes[m.signature];
@@ -223,16 +269,27 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
         }
     }
 
-    private async saveFile(fileName: string, data: string, encoding: 'utf8' | 'base64'): Promise<void> {
-        const base = this.entry ? path.dirname(this.entry.file) : undefined;
-        const ext = path.extname(fileName).slice(1);
-        const target = await vscode.window.showSaveDialog({
-            defaultUri: base ? vscode.Uri.file(path.join(base, fileName)) : undefined,
-            filters: { [ext.toUpperCase()]: [ext] }
-        });
-        if (!target) return;
-        await fs.promises.writeFile(target.fsPath, Buffer.from(data, encoding));
-        void vscode.window.showInformationMessage(`Saved ${path.basename(target.fsPath)}.`);
+    /** Writes to `knownPath`, or where the user chooses; returns the path written. */
+    private async saveFile(fileName: string, data: string, encoding: 'utf8' | 'base64', knownPath?: string): Promise<string | undefined> {
+        let target = knownPath;
+        if (!target) {
+            const base = knownPath ? path.dirname(knownPath) : this.entry ? path.dirname(this.entry.file) : undefined;
+            const ext = path.extname(fileName).slice(1);
+            const picked = await vscode.window.showSaveDialog({
+                defaultUri: base ? vscode.Uri.file(path.join(base, fileName)) : undefined,
+                filters: ext ? { [ext.toUpperCase()]: [ext] } : undefined
+            });
+            target = picked?.fsPath;
+        }
+        if (!target) return undefined;
+        try {
+            await fs.promises.writeFile(target, Buffer.from(data, encoding));
+        } catch (error) {
+            void vscode.window.showErrorMessage(`Cannot write ${target}: ${error instanceof Error ? error.message : String(error)}`);
+            return undefined;
+        }
+        void vscode.window.showInformationMessage(`Saved ${path.basename(target)}.`);
+        return target;
     }
 
     private html(webview: vscode.Webview, root: vscode.Uri): string {

@@ -7,7 +7,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { Bridge, BridgeError, type SolvedResult } from '../src/extension/alloy/bridge.js';
+import { Bridge, BridgeError, BridgeExitedError, type SolvedResult } from '../src/extension/alloy/bridge.js';
 import { DEFAULT_OPTIONS } from '../src/extension/alloy/options.js';
 import { scanCommands } from '../src/extension/alloy/commands-scanner.js';
 
@@ -123,6 +123,9 @@ describe.skipIf(!enabled)('Alloy bridge', () => {
         const trace = await execute(2) as SolvedResult;
         expect(trace.texts).toHaveLength(trace.traceLength!);
         expect(trace.texts![0]).toContain('this/Node');
+        // Alloy's own tables (A4Solution.format), one per state.
+        expect(trace.tables).toHaveLength(trace.traceLength!);
+        expect(trace.tables![0]).toContain('this/Node');
     }, 60_000);
 
     it('writes the metamodel', async () => {
@@ -140,6 +143,23 @@ describe.skipIf(!enabled)('Alloy bridge', () => {
         expect(result.command.label).toBe('Default');
         expect(result.command.pos).toBeNull();
     }, 60_000);
+
+    it('stops a long analysis promptly', async () => {
+        const own = new Bridge(
+            { java: process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin', 'java') : 'java', alloyJar: alloyJar!, bridgeJar, maxMemoryMb: 1024, stackKb: 8192 },
+            () => undefined, () => undefined, () => undefined
+        );
+        const file = path.join(root, 'test', 'fixtures', 'slow.als');
+        const running = own.execute({ file, files: {}, index: 0, options: { ...DEFAULT_OPTIONS, symmetry: 0 } });
+        await new Promise(r => setTimeout(r, 2000));
+        const stoppedAt = Date.now();
+        own.kill();
+        const error = await running.catch(e => e);
+        expect(error).toBeInstanceOf(BridgeExitedError);
+        expect(error.killed).toBe(true);
+        expect(Date.now() - stoppedAt).toBeLessThan(5000);
+        expect(own.isAlive).toBe(false);
+    }, 30_000);
 
     it('analyzes unsaved text and reports errors with positions', async () => {
         const error = await execute(0, 'sig A {}\nrun { some B } for 2').catch(e => e);

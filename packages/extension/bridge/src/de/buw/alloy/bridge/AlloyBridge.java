@@ -15,6 +15,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
 
 import edu.mit.csail.sdg.alloy4.A4Reporter;
 import edu.mit.csail.sdg.alloy4.Err;
@@ -76,14 +78,56 @@ public final class AlloyBridge {
             // older Alloy jars
         }
         AlloyBridge bridge = new AlloyBridge(protocol);
+
+        // Requests run one at a time on a worker thread with the configured stack size
+        // (deeply nested models need a big stack). The main thread keeps reading stdin,
+        // so a "cancel" or a closed stdin (VS Code went away) stops an analysis at once.
+        BlockingQueue<String> requests = new LinkedBlockingQueue<>();
+        Thread worker = new Thread(null, () -> {
+            try {
+                while (bridge.handle(requests.take())) {
+                    // next request
+                }
+            } catch (InterruptedException e) {
+                // exiting
+            }
+            exit(0);
+        }, "alloy-worker", Long.getLong("alloy.bridge.stack", 0L));
+        worker.setDaemon(true);
+        worker.start();
+
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         String line;
         while ((line = in.readLine()) != null) {
             if (line.trim().isEmpty())
                 continue;
-            if (!bridge.handle(line))
-                break;
+            if (isCancel(line))
+                exit(3);
+            requests.put(line);
         }
+        exit(0);
+    }
+
+    private static boolean isCancel(String line) {
+        try {
+            return "cancel".equals(Json.asObject(Json.parse(line)).get("method"));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Exits, first stopping child processes such as electrod and the model checkers
+     * it runs, which would otherwise outlive the bridge. System.exit also runs the
+     * shutdown hooks that remove the extracted native solver libraries.
+     */
+    private static void exit(int code) {
+        try {
+            ProcessHandle.current().descendants().forEach(ProcessHandle::destroyForcibly);
+        } catch (RuntimeException e) {
+            // best effort
+        }
+        System.exit(code);
     }
 
     // ------------------------------------------------------------------ dispatch
@@ -436,11 +480,19 @@ public final class AlloyBridge {
             sol.writeXML(pw, world.getAllReachableUserDefinedFunc(), Collections.<String,String> emptyMap());
             pw.flush();
             result.put("xml", sw.toString());
-            // Per state, as the visualizer's Text view shows them.
+            // Per state, as the visualizer's Text and Table views show them.
             List<Object> texts = new ArrayList<>();
-            for (int i = 0; i < sol.getTraceLength(); i++)
+            List<Object> tables = new ArrayList<>();
+            for (int i = 0; i < sol.getTraceLength(); i++) {
                 texts.add(sol.toString(i));
+                try {
+                    tables.add(sol.format(i));
+                } catch (LinkageError e) {
+                    tables.add(""); // older Alloy jars
+                }
+            }
             result.put("texts", texts);
+            result.put("tables", tables);
         } else {
             Pair<Set<Pos>,Set<Pos>> core = sol.highLevelCore();
             List<Object> a = new ArrayList<>(), b = new ArrayList<>();

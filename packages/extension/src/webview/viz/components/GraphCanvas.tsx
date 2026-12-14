@@ -10,7 +10,7 @@ import { Graph, GraphEdge, GraphNode, NodeGeometry } from '../core/graph/graph';
 import { GRAPH_FONT_FAMILY, GRAPH_FONT_SIZE } from '../core/graph/textMetrics';
 import { DotStyle } from '../core/dot';
 import { AtomNodeData, TupleEdgeData } from '../core/graphMaker';
-import { exportPng, exportSvg } from './exportGraph';
+import { exportDot, exportPng, exportSvg } from './exportGraph';
 
 const LIGHT_GRAY = '#c0c0c0';
 const MIN_SCALE = 0.1;
@@ -42,7 +42,10 @@ interface GraphCanvasProps {
     exportName?: string;
 }
 
-const strokeWidth = (style: DotStyle, scale: number) => (style === 'Bold' ? 2.6 : 1.3) / Math.max(1, scale);
+/** Line width at zoom 1; exports use it whatever the zoom (see exportGraph). */
+const baseWidth = (style: DotStyle) => (style === 'Bold' ? 2.6 : 1.3);
+/** On screen, lines stay thin when zoomed in. */
+const strokeWidth = (style: DotStyle, scale: number) => baseWidth(style) / Math.max(1, scale);
 
 const dashArray = (style: DotStyle) => (style === 'Dotted' ? '1 3' : style === 'Dashed' ? '6 3' : undefined);
 
@@ -193,9 +196,14 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, caption, menu, exportN
                 onClick: () => svgRef.current && exportSvg(svgRef.current, graph, `${exportName}.svg`),
             },
             {
-                label: 'Export as PNG',
+                label: 'Export as PNG…',
                 icon: '⇩',
                 onClick: () => svgRef.current && exportPng(svgRef.current, graph, `${exportName}.png`),
+            },
+            {
+                label: 'Export as DOT',
+                icon: '⇩',
+                onClick: () => exportDot(graph, `${exportName}.dot`),
             },
         ];
     };
@@ -255,6 +263,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, caption, menu, exportN
                     fill='none'
                     stroke={color}
                     strokeWidth={strokeWidth(style, view.scale)}
+                    data-sw={baseWidth(style)}
                     strokeDasharray={dashArray(style)}
                     strokeDashoffset={style === 'Dashed' ? 5 : undefined}
                     strokeLinecap={style === 'Dotted' || style === 'Dashed' ? 'round' : undefined}
@@ -266,6 +275,7 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, caption, menu, exportN
                         fill={color}
                         stroke={color}
                         strokeWidth={strokeWidth(style, view.scale)}
+                        data-sw={baseWidth(style)}
                     />
                 ))}
                 {!highEdge && !highGroup && e.label && (
@@ -283,10 +293,11 @@ const GraphCanvas: React.FC<GraphCanvasProps> = ({ graph, caption, menu, exportN
         const isHigh = highNodes.includes(n);
         const fill = isHigh ? LIGHT_GRAY : n.color;
         const sw = strokeWidth(n.style, view.scale);
-        const outlineStyle = { stroke: '#000000', strokeWidth: sw, strokeDasharray: dashArray(n.style) };
+        const outlineStyle = { stroke: '#000000', strokeWidth: sw, 'data-sw': baseWidth(n.style), strokeDasharray: dashArray(n.style) };
         const solid = {
             stroke: '#000000',
             strokeWidth: strokeWidth(n.style === 'Bold' ? 'Bold' : 'Solid', view.scale),
+            'data-sw': baseWidth(n.style === 'Bold' ? 'Bold' : 'Solid'),
         };
         const lines = n.textLines;
         const y0 = n.labelShift + Math.trunc((-lines.length * ad) / 2);

@@ -321,3 +321,13 @@
     width: 14px;
     color: var(--secondary-text-color);
 }
+
+.alloy-theme-file {
+    align-self: center;
+    font-size: 11px;
+    color: var(--secondary-text-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 14em;
+}

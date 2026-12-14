@@ -3,7 +3,7 @@
  * general settings, types/sets and relations, and an editor for the selected
  * entry. Unset values are inherited (set -> type -> supertype -> default).
  */
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import { AlloyElement, AlloyModel, AlloyRelation, AlloySet, AlloyType } from '../core/model';
 import { DOT_COLORS, DOT_PALETTES, DOT_SHAPES, DOT_STYLES, DotPalette } from '../core/dot';
 import { FONT_SIZES, InheritedProp, MutableTheme, VizTheme } from '../core/theme';
@@ -19,14 +19,18 @@ interface ThemeEditorProps {
     onChange: (theme: VizTheme) => void;
     onMagicLayout: () => void;
     onReset: () => void;
-    onLoadThm: (text: string) => void;
+    onLoadThm: () => void;
     onSaveThm: () => void;
+    onSaveThmAs: () => void;
+    /** The .thm file the theme was loaded from or last saved to. */
+    themeFile?: string;
+    /** The theme differs from that file (or from the default theme). */
+    themeModified?: boolean;
     onClose: () => void;
 }
 
 const ThemeEditor: React.FC<ThemeEditorProps> = (props) => {
     const { theme, originalModel, selection, onSelect, onChange } = props;
-    const fileRef = useRef<HTMLInputElement>(null);
     const currentModel = useMemo(
         () =>
             projectModel(
@@ -100,23 +104,23 @@ const ThemeEditor: React.FC<ThemeEditorProps> = (props) => {
                 <button onClick={props.onReset} title='Reset to the default theme'>
                     Reset
                 </button>
-                <button onClick={() => fileRef.current?.click()} title='Load an Alloy theme (.thm) file'>
-                    Load .thm
+                <button onClick={props.onLoadThm} title='Load an Alloy theme (.thm) file'>
+                    Load…
                 </button>
-                <button onClick={props.onSaveThm} title='Save the theme as an Alloy theme (.thm) file'>
-                    Save .thm
+                <button
+                    onClick={props.onSaveThm}
+                    title={props.themeFile ? `Save to ${props.themeFile}` : 'Save the theme as an Alloy theme (.thm) file'}
+                >
+                    Save{props.themeModified ? ' •' : ''}
                 </button>
-                <input
-                    ref={fileRef}
-                    type='file'
-                    accept='.thm,.xml'
-                    style={{ display: 'none' }}
-                    onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) file.text().then(props.onLoadThm);
-                        e.target.value = '';
-                    }}
-                />
+                <button onClick={props.onSaveThmAs} title='Save the theme to another .thm file'>
+                    Save As…
+                </button>
+                {props.themeFile && (
+                    <span className='alloy-theme-file' title={props.themeFile}>
+                        {props.themeFile.split(/[\\/]/).pop()}
+                    </span>
+                )}
             </div>
             <div className='alloy-theme-editor'>
                 {selection === 'general' && <GeneralEditor theme={theme} edit={edit} />}

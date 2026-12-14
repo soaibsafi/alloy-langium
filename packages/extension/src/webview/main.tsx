@@ -8,7 +8,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AlloyVisualizer, InstanceTree, normalizeState, readAlloyTrace } from './viz/index';
 import { readXmlStates } from './viz/core/reader';
-import { evaluate, getPref, handleHostMessage, post, setPref } from './host';
+import { evaluate, getPref, handleHostMessage, post, saveText, setPref } from './host';
 import type { EnumerateMode, RunRecord, SolutionPayload, ToWebview } from './protocol';
 import { ResultsView } from './ResultsView';
 import TraceTimeline from './viz/components/TraceTimeline';
@@ -18,6 +18,8 @@ import { TableView } from './TableView';
 import './app.css';
 
 type View = 'graph' | 'tree' | 'table' | 'text';
+
+const PANES_KEY = 'alloy-viz-trace-panes';
 
 const MODE_LABELS: Record<EnumerateMode, string> = { next: 'Next', config: 'New Config', trace: 'New Trace', init: 'New Init', fork: 'New Fork' };
 
@@ -38,7 +40,13 @@ const App: React.FC = () => {
     const [view, setView] = useState<View>(() => getPref<View>('view', 'graph'));
     const [position, setPosition] = useState(0);
     const [showEval, setShowEval] = useState(() => getPref('evaluator', false));
+    // One or two states side by side; shared with the graph view's own toggle.
+    const readPanes = () => (getPref<number>(PANES_KEY, 2) === 1 ? 1 : 2);
+    const [panes, setPanes] = useState(readPanes);
+    useEffect(() => setPanes(readPanes()), [view]);
     const seenEntries = useRef(new Set<number>());
+    /** Runs a visualizer shortcut (Ctrl+N, Ctrl+T, ...) if its button is enabled; set on each render. */
+    const shortcut = useRef<(mode: EnumerateMode) => void>(() => undefined);
 
     useEffect(() => {
         const listener = (event: MessageEvent<ToWebview>) => {
@@ -63,6 +71,9 @@ const App: React.FC = () => {
                 }
                 case 'busy':
                     setBusy(m.busy ? (m.label ?? 'Working…') : null);
+                    break;
+                case 'shortcut':
+                    shortcut.current(m.mode);
                     break;
                 case 'exhausted':
                     // Alloy caches the result of "next" and "new config": once that is exhausted,
@@ -142,6 +153,9 @@ const App: React.FC = () => {
     const isMeta = !!solution.isMetamodel;
     const shownView: View = isMeta ? 'graph' : view;
     const state = trace ? normalizeState(position, trace.traceLength, trace.loopState) : 0;
+    const shownStates = trace && isTemporal && panes === 2
+        ? [state, normalizeState(position + 1, trace.traceLength, trace.loopState)]
+        : [state];
     const canEnumerate = solution.current && solution.incremental && !busy;
     const disabledReason = !solution.current
         ? 'Only the most recent solution can be enumerated. Execute the command again.'
@@ -159,6 +173,12 @@ const App: React.FC = () => {
         if (mode === 'config' && !solution.hasConfigs) return 'The model has no static relations, so there is no other configuration.';
         if (mode === 'trace' && afterFork) return 'After New Fork or New Init, a new trace is not guaranteed to be different. Use New Config, or execute the command again.';
         return undefined;
+    };
+
+    // Alloy's shortcuts: Ctrl+N for a static instance; Ctrl+(Shift+)C, T, I, F for a trace.
+    shortcut.current = (m: EnumerateMode) => {
+        if (mode !== 'instance' || isMeta || (m === 'next') === isTemporal) return;
+        if (canEnumerate && !disabledReason && !modeBlocked(m)) enumerate(m);
     };
 
     const enumButton = (mode: EnumerateMode, label: string, title: string) => {
@@ -201,6 +221,12 @@ const App: React.FC = () => {
                         enumButton('next', 'Next', 'Show a new solution')
                     )}
                     <button
+                        onClick={() => void saveText(`${solution.commandLabel || 'instance'}${solution.instanceNumber > 1 ? `-${solution.instanceNumber}` : ''}.xml`, solution.xml)}
+                        title='Save this instance as Alloy XML (the Alloy Analyzer can open it)'
+                    >
+                        Save XML…
+                    </button>
+                    <button
                         className={showEval ? 'active' : ''}
                         onClick={() => { setShowEval(!showEval); setPref('evaluator', !showEval); }}
                         title='Evaluate Alloy expressions in this instance'
@@ -232,13 +258,33 @@ const App: React.FC = () => {
                                     {position > 0 ? '←' : '⇤'}
                                 </button>
                                 <button onClick={() => setPosition(position + 1)} title='Next state (→)'>→</button>
-                                <TraceTimeline position={position} panes={1} traceLength={trace.traceLength} loopState={trace.loopState} onSelect={setPosition} />
+                                {shownView !== 'tree' && (
+                                    <button
+                                        onClick={() => { const next = panes === 1 ? 2 : 1; setPanes(next); setPref(PANES_KEY, next); }}
+                                        title={panes === 1 ? 'Show the next state side by side' : 'Show only the current state'}
+                                    >
+                                        {panes === 1 ? '◫ 2 states' : '▢ 1 state'}
+                                    </button>
+                                )}
+                                <TraceTimeline position={position} panes={shownView === 'tree' ? 1 : panes} traceLength={trace.traceLength} loopState={trace.loopState} onSelect={setPosition} />
                             </div>
                         )}
                         <div className={shownView !== 'graph' && isTemporal ? 'alloy-view with-nav' : 'alloy-view'}>
                             {shownView === 'tree' && parsed?.response && <InstanceTree response={parsed.response} state={state} height='100%' />}
-                            {shownView === 'table' && <TableView states={parsed?.xmlStates ?? []} state={state} />}
-                            {shownView === 'text' && <pre className='alloy-text'>{solution.texts[state] ?? solution.texts.join('\n')}</pre>}
+                            {(shownView === 'table' || shownView === 'text') && (
+                                <div className='alloy-panes'>
+                                    {shownStates.map((s, i) => (
+                                        <div key={i} className='alloy-pane'>
+                                            {isTemporal && <div className='alloy-pane-caption'>State {s}</div>}
+                                            {shownView === 'text'
+                                                ? <pre className='alloy-text'>{solution.texts[s] ?? ''}</pre>
+                                                : solution.tables[s]
+                                                    ? <pre className='alloy-text alloy-format'>{solution.tables[s]}</pre>
+                                                    : <TableView states={parsed?.xmlStates ?? []} state={s} />}
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                         </div>
                     </>
                 )}

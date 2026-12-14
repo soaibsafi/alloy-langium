@@ -110,6 +110,31 @@
                 "icon": "$(chart-bar)"
             },
             {
+                "command": "alloy.viz.next",
+                "title": "Show New Solution",
+                "category": "Alloy"
+            },
+            {
+                "command": "alloy.viz.newConfig",
+                "title": "Show New Configuration",
+                "category": "Alloy"
+            },
+            {
+                "command": "alloy.viz.newTrace",
+                "title": "Show New Trace",
+                "category": "Alloy"
+            },
+            {
+                "command": "alloy.viz.newInit",
+                "title": "Show New Initial State",
+                "category": "Alloy"
+            },
+            {
+                "command": "alloy.viz.newFork",
+                "title": "Show New Fork",
+                "category": "Alloy"
+            },
+            {
                 "command": "alloy.restartServer",
                 "title": "Alloy: Restart Language Server",
                 "category": "Alloy"
@@ -185,6 +210,26 @@
                 },
                 {
                     "command": "alloy.restartServer"
+                },
+                {
+                    "command": "alloy.viz.next",
+                    "when": "activeWebviewPanelId == 'alloyAnalyzer'"
+                },
+                {
+                    "command": "alloy.viz.newConfig",
+                    "when": "activeWebviewPanelId == 'alloyAnalyzer'"
+                },
+                {
+                    "command": "alloy.viz.newTrace",
+                    "when": "activeWebviewPanelId == 'alloyAnalyzer'"
+                },
+                {
+                    "command": "alloy.viz.newInit",
+                    "when": "activeWebviewPanelId == 'alloyAnalyzer'"
+                },
+                {
+                    "command": "alloy.viz.newFork",
+                    "when": "activeWebviewPanelId == 'alloyAnalyzer'"
                 }
             ]
         },
@@ -223,6 +268,36 @@
                 "key": "ctrl+shift+a v",
                 "mac": "cmd+shift+a v",
                 "when": "editorLangId == alloy"
+            },
+            {
+                "command": "alloy.viz.next",
+                "key": "ctrl+n",
+                "mac": "cmd+n",
+                "when": "activeWebviewPanelId == 'alloyAnalyzer'"
+            },
+            {
+                "command": "alloy.viz.newConfig",
+                "key": "ctrl+shift+c",
+                "mac": "cmd+shift+c",
+                "when": "activeWebviewPanelId == 'alloyAnalyzer'"
+            },
+            {
+                "command": "alloy.viz.newTrace",
+                "key": "ctrl+t",
+                "mac": "cmd+t",
+                "when": "activeWebviewPanelId == 'alloyAnalyzer'"
+            },
+            {
+                "command": "alloy.viz.newInit",
+                "key": "ctrl+i",
+                "mac": "cmd+i",
+                "when": "activeWebviewPanelId == 'alloyAnalyzer'"
+            },
+            {
+                "command": "alloy.viz.newFork",
+                "key": "ctrl+f",
+                "mac": "cmd+f",
+                "when": "activeWebviewPanelId == 'alloyAnalyzer'"
             }
         ],
         "configuration": [

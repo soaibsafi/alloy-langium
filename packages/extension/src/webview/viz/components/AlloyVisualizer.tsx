@@ -16,8 +16,7 @@ import ThemeEditor, { ThemeSelection } from './ThemeEditor';
 import TraceTimeline from './TraceTimeline';
 import ProjectionBar, { ProjectionChoice } from './ProjectionBar';
 import { useVizTheme } from './useVizTheme';
-import { download } from './exportGraph';
-import { alertDialog, confirmDialog, getPref, setPref } from '../../host';
+import { alertDialog, askDialog, confirmDialog, getPref, openTextFile, saveText, setPref } from '../../host';
 import './AlloyVisualizer.css';
 
 interface AlloyVisualizerProps {
@@ -59,6 +58,9 @@ const AlloyVisualizer: React.FC<AlloyVisualizerProps> = ({ response, height, pos
     const [panesPref, setPanesPref] = useState(loadPanes);
     const panes = trace?.isTemporal ? panesPref : 1;
     const [showTheme, setShowTheme] = useState(false);
+    /** The .thm file the theme was loaded from or saved to, and the theme as it was then. */
+    const [themeFile, setThemeFile] = useState<string | undefined>();
+    const [savedThemeJson, setSavedThemeJson] = useState<string | undefined>();
     const [selection, setSelection] = useState<ThemeSelection>('general');
     const [showProjectionMenu, setShowProjectionMenu] = useState(false);
     /** Chosen atom (by key) per projected type. */
@@ -101,6 +103,43 @@ const AlloyVisualizer: React.FC<AlloyVisualizerProps> = ({ response, height, pos
         }
         return g!;
     });
+
+    const themeJson = JSON.stringify(theme.toJSON());
+    const themeModified = originalModel
+        ? themeJson !== (savedThemeJson ?? JSON.stringify(VizTheme.createDefault(originalModel).toJSON()))
+        : false;
+
+    /** Saves the theme to `target`, or asks where; returns the file written. */
+    const saveThemeTo = async (target?: string): Promise<string | undefined> => {
+        if (!originalModel) return undefined;
+        const name = target ? target.split(/[\\/]/).pop()! : themeFile ? themeFile.split(/[\\/]/).pop()! : 'alloy-theme.thm';
+        const written = await saveText(name, themeToXml(theme, originalModel), target);
+        if (written) {
+            setThemeFile(written);
+            setSavedThemeJson(themeJson);
+        }
+        return written;
+    };
+
+    /** As in the Analyzer: offer to save unsaved changes before loading another theme. */
+    const loadThemeFile = async () => {
+        if (!originalModel) return;
+        if (themeModified) {
+            const choice = await askDialog('The current theme has unsaved changes. Save them before loading another theme?', ['Save', "Don't Save"]);
+            if (!choice) return;
+            if (choice === 'Save' && !(await saveThemeTo(themeFile))) return;
+        }
+        const file = await openTextFile('Alloy theme', ['thm', 'xml']);
+        if (!file) return;
+        try {
+            const loaded = parseThemeXml(file.text, originalModel);
+            setTheme(loaded);
+            setThemeFile(file.path);
+            setSavedThemeJson(JSON.stringify(loaded.toJSON()));
+        } catch (e) {
+            alertDialog(e instanceof Error ? e.message : String(e));
+        }
+    };
 
     const runMagicLayout = async () => {
         if (!originalModel) return;
@@ -278,19 +317,11 @@ const AlloyVisualizer: React.FC<AlloyVisualizerProps> = ({ response, height, pos
                             if (await confirmDialog('Reset the theme to the default settings?'))
                                 setTheme(VizTheme.createDefault(originalModel));
                         }}
-                        onLoadThm={(text) => {
-                            try {
-                                setTheme(parseThemeXml(text, originalModel));
-                            } catch (e) {
-                                alertDialog(e instanceof Error ? e.message : String(e));
-                            }
-                        }}
-                        onSaveThm={() =>
-                            download(
-                                'alloy-theme.thm',
-                                new Blob([themeToXml(theme, originalModel)], { type: 'application/xml' })
-                            )
-                        }
+                        onLoadThm={() => void loadThemeFile()}
+                        onSaveThm={() => void saveThemeTo(themeFile)}
+                        onSaveThmAs={() => void saveThemeTo()}
+                        themeFile={themeFile}
+                        themeModified={themeModified}
                         onClose={() => setShowTheme(false)}
                     />
                 )}

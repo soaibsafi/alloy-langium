@@ -28,7 +28,7 @@ You can do either later with **Alloy: Download Alloy Analyzer Jar** and **Alloy:
 | `Ctrl+Shift+A V` | shows the latest instance |
 | `Ctrl+Shift+A M`, **Alloy: Show Metamodel** | shows the model's sigs and fields as a graph |
 | **Alloy: Show Results** | shows the results pane |
-| ⏹ in the editor toolbar | stops the analysis |
+| ⏹ in the editor toolbar | stops the analysis, including the model checkers electrod starts |
 
 The analysis uses the text in your editors, including unsaved changes. A model without commands gets Alloy's default command (`run {}` with the default scope). The editor toolbar's **…** menu also has Execute Latest, Execute All, Show Metamodel and Show Results.
 
@@ -70,10 +70,11 @@ As in the Alloy Analyzer, *infer partial instance* is off by default.
 
 Open it from an **Instance** or **Counterexample** link. **‹ Results** goes back.
 
-- **Graph**: Alloy's visualizer, ported to the web. Drag nodes, pan, and zoom. Right-click for quick theme options and SVG/PNG export. **Theme** opens the theme editor, which can load and save `.thm` files.
-- **Tree / Table / Text**: other views of the same instance. Text shows the current state, as Alloy does.
+- **Graph**: Alloy's visualizer, ported to the web. Drag nodes, pan, and zoom. Right-click for quick theme options and export as SVG, PNG (at a chosen resolution) or DOT (Graphviz). **Theme** opens the theme editor: **Load…**, **Save** and **Save As…** `.thm` files; loading asks to save unsaved changes first.
+- **Tree / Table / Text**: other views of the same instance. Table shows Alloy's own tables and Text Alloy's text, for the current state. Both can show two states side by side.
 - **States** of a trace: ← / → (buttons or keys) and the trace overview, in every view.
-- **Next**, **New Config / New Trace / New Init / New Fork**: ask the solver for another instance. Only the most recent result can be explored, as in the Alloy Analyzer.
+- **Next**, **New Config / New Trace / New Init / New Fork**: ask the solver for another instance. Only the most recent result can be explored, as in the Alloy Analyzer. Shortcuts while the panel has focus: `Ctrl+N`, `Ctrl+Shift+C` (Alloy's Ctrl+C would break copying), `Ctrl+T`, `Ctrl+I`, `Ctrl+F`.
+- **Save XML…** saves the instance as Alloy XML, which the Alloy Analyzer's visualizer can open.
 - **Evaluator**: evaluates expressions and formulas in the instance, in the current state for temporal models. Atoms such as `Node$0` can be named directly. Sets and relations are shown as tables.
 - **Metamodel**: Show Metamodel draws one node per sig with `extends` / `in` edges and the fields between sigs.
 

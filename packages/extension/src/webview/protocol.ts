@@ -18,6 +18,8 @@ export interface SolutionPayload {
     xml: string
     /** Alloy's text form of each state (A4Solution.toString(state)). */
     texts: string[]
+    /** Alloy's tables of each state (A4Solution.format(state)), for the Table view. */
+    tables: string[]
     commandText: string
     commandLabel: string
     isCheck: boolean
@@ -80,6 +82,12 @@ export type ToWebview =
     | { type: 'exhausted', mode: EnumerateMode }
     | { type: 'evalResult', requestId: number, value?: string, error?: string }
     | { type: 'confirmResult', requestId: number, ok: boolean }
+    | { type: 'pickResult', requestId: number, value?: string }
+    | { type: 'askResult', requestId: number, choice?: string }
+    | { type: 'fileSaved', requestId: number, path?: string }
+    | { type: 'fileOpened', requestId: number, path?: string, text?: string }
+    /** A keyboard shortcut of the visualizer (Ctrl+N, Ctrl+T, ...), handled by the webview. */
+    | { type: 'shortcut', mode: EnumerateMode }
     | { type: 'themes', themes: Record<string, unknown> };
 
 export type FromWebview =
@@ -95,6 +103,10 @@ export type FromWebview =
     | { type: 'eval', requestId: number, expr: string, state: number }
     | { type: 'confirm', requestId: number, message: string }
     | { type: 'alert', message: string }
-    | { type: 'saveFile', fileName: string, data: string, encoding: 'utf8' | 'base64' }
+    /** Saves to `path`, or asks where (proposing `fileName`); replies with fileSaved if requestId is set. */
+    | { type: 'saveFile', fileName: string, data: string, encoding: 'utf8' | 'base64', requestId?: number, path?: string }
+    | { type: 'pick', requestId: number, title: string, options: string[], defaultValue?: string }
+    | { type: 'ask', requestId: number, message: string, buttons: string[] }
+    | { type: 'openTextFile', requestId: number, title: string, extensions: string[] }
     | { type: 'saveTheme', signature: string, theme: unknown }
     | { type: 'showSource' };

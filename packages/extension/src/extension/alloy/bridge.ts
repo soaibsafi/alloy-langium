@@ -59,6 +59,8 @@ export interface SolvedResult {
     xml?: string
     /** A4Solution.toString(state) for each state, as the visualizer's Text view shows them. */
     texts?: string[]
+    /** A4Solution.format(state) for each state: Alloy's tables, as the visualizer's Table view. */
+    tables?: string[]
     core?: { primary: Pos[], secondary: Pos[] }
     /** Top-level formulas in the unsat core before and after minimization. */
     coreMinimized?: { before: number, after: number }
@@ -116,6 +118,8 @@ export function bridgeArgs(launch: BridgeLaunch): string[] {
         `-Xmx${launch.maxMemoryMb}m`,
         `-Xss${launch.stackKb}k`,
         '-Djava.awt.headless=true',
+        // The stack of the thread that solves, as the Analyzer's "maximum stack" option.
+        `-Dalloy.bridge.stack=${launch.stackKb * 1024}`,
         '-Dorg.slf4j.simpleLogger.defaultLogLevel=warn',
         '-cp',
         [launch.alloyJar, launch.bridgeJar].join(path.delimiter),
@@ -136,6 +140,7 @@ export class Bridge {
     private stderrTail = '';
     private exited = false;
     private killed = false;
+    private forceKillTimer: ReturnType<typeof setTimeout> | undefined;
 
     constructor(
         readonly launch: BridgeLaunch,
@@ -153,6 +158,7 @@ export class Bridge {
         });
         this.process.on('error', err => this.fail(new BridgeExitedError(`Could not start Java (${launch.java}): ${err.message}`, false)));
         this.process.on('close', code => {
+            if (this.forceKillTimer) clearTimeout(this.forceKillTimer);
             const reason = this.killed
                 ? 'The Alloy analysis was stopped.'
                 : `The Alloy bridge exited (code ${code}).${this.stderrTail ? `\n${lastLines(this.stderrTail, 8)}` : ''}`;
@@ -194,11 +200,31 @@ export class Bridge {
         return this.request('eval', { solutionId, expr, state }) as Promise<{ value: string }>;
     }
 
-    /** Stops the bridge (and any analysis in progress). */
+    /**
+     * Stops the bridge and any analysis in progress. The bridge handles "cancel" on
+     * its main thread even while solving: it stops its child processes (electrod and
+     * model checkers) and exits cleanly. If it does not, the process tree is killed.
+     */
     kill(): void {
-        if (this.exited) return;
+        if (this.exited || this.killed) return;
         this.killed = true;
-        this.process.kill();
+        try {
+            this.process.stdin.write('{"method":"cancel"}\n');
+        } catch {
+            // stdin already closed
+        }
+        this.forceKillTimer = setTimeout(() => this.forceKill(), 1500);
+    }
+
+    private forceKill(): void {
+        if (this.exited) return;
+        const pid = this.process.pid;
+        if (process.platform === 'win32' && pid !== undefined) {
+            // Also ends the bridge's child processes.
+            spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }).on('error', () => this.process.kill());
+        } else {
+            this.process.kill('SIGKILL');
+        }
     }
 
     async shutdown(): Promise<void> {
