@@ -38,7 +38,12 @@ export interface ResultEntry {
     generation: number
     /** How it was found from the previous solution; absent for a command's first solution. */
     enumeratedBy?: EnumerateMode
+    /** The metamodel rather than an instance. */
+    isMetamodel?: boolean
 }
+
+/** Alloy adds this command to a model that has none (CompModule.addDefaultCommand). */
+const DEFAULT_COMMAND: ScannedCommand = { index: 0, kind: 'run', name: 'Default', line: -1, character: 0, text: 'run {} (default command)' };
 
 export interface AnalyzerListener {
     /** The message pane changed; `reveal` when a new execution starts. */
@@ -77,6 +82,8 @@ export class Analyzer implements vscode.Disposable {
     /** The solution the bridge holds (`generation:solutionId`), the only one that can be explored. */
     private currentSolution: string | undefined;
     private batchWarningsReported = false;
+    /** The command executed last ("Execute Latest Command"). */
+    private latest: { uri: string, command: ScannedCommand } | undefined;
     private running = false;
     private stopRequested = false;
     private listener: AnalyzerListener | undefined;
@@ -353,11 +360,17 @@ export class Analyzer implements vscode.Disposable {
     }
 
     /** Executes the command at a 0-based line (or the first command). */
+    /**
+     * Executes the command at a 0-based line, or the first command. A model without
+     * commands gets Alloy's default command (run {} with the default scope).
+     */
     async execute(document: vscode.TextDocument, line?: number): Promise<ResultEntry | undefined> {
         const commands = this.commandsOf(document);
-        const command = line === undefined ? commands[0] : commands.find(c => c.line === line) ?? commands[0];
+        if (commands.length === 0) return this.runCommands(document, [DEFAULT_COMMAND]).then(entries => entries[0]);
+        const command = line === undefined ? commands[0] : commands.find(c => c.line === line);
         if (!command) {
-            void vscode.window.showInformationMessage('This model has no run or check commands.');
+            // The model changed since the code lens was computed: don't run another command by surprise.
+            void vscode.window.showWarningMessage(`There is no run or check command on line ${line! + 1} any more. Execute it again from its code lens.`);
             return undefined;
         }
         return this.runCommands(document, [command]).then(entries => entries[0]);
@@ -365,11 +378,74 @@ export class Analyzer implements vscode.Disposable {
 
     async executeAll(document: vscode.TextDocument): Promise<void> {
         const commands = this.commandsOf(document);
-        if (commands.length === 0) {
-            void vscode.window.showInformationMessage('This model has no run or check commands.');
+        await this.runCommands(document, commands.length > 0 ? commands : [DEFAULT_COMMAND]);
+    }
+
+    /**
+     * "Execute Latest Command": the command executed last, found again in its model
+     * even if lines moved; with none yet, the first command of the active model.
+     */
+    async executeLatest(active: vscode.TextDocument | undefined): Promise<void> {
+        const latest = this.latest;
+        if (!latest) {
+            if (active) await this.execute(active);
+            else void vscode.window.showInformationMessage('No Alloy command has been executed yet. Open a model and execute a command.');
             return;
         }
-        await this.runCommands(document, commands);
+        const document = await vscode.workspace.openTextDocument(vscode.Uri.parse(latest.uri));
+        const commands = this.commandsOf(document);
+        if (latest.command === DEFAULT_COMMAND && commands.length === 0) {
+            await this.runCommands(document, [DEFAULT_COMMAND]);
+            return;
+        }
+        const same = (c: ScannedCommand) => c.text === latest.command.text;
+        const command = commands.find(c => c.line === latest.command.line && same(c))
+            ?? commands.find(same)
+            ?? (latest.command.name ? commands.find(c => c.name === latest.command.name && c.kind === latest.command.kind) : undefined);
+        if (!command) {
+            void vscode.window.showWarningMessage(`The latest command (${latest.command.text}) is no longer in ${path.basename(document.uri.path)}.`);
+            return;
+        }
+        await this.runCommands(document, [command]);
+    }
+
+    /** "Show Metamodel": the model's sigs and fields as a graph. */
+    async showMetamodel(document: vscode.TextDocument): Promise<void> {
+        if (this.running) {
+            void vscode.window.showWarningMessage('An Alloy analysis is running. Stop it first.');
+            return;
+        }
+        const bridge = await this.ensureBridge();
+        if (!bridge) return;
+        const config = vscode.workspace.getConfiguration(CONFIG);
+        const options = readAnalyzerOptions(k => config.get(k));
+        const file = this.fileFor(document);
+        const run: RunRecord = {
+            id: this.nextRunId++, batch: this.nextBatch++, fileName: path.basename(document.uri.path),
+            startedAt: new Date().toLocaleTimeString(), commandText: 'Show metamodel', isCheck: false, lines: [], status: 'running'
+        };
+        this.runs.push(run);
+        this.listener?.onRuns(this.runs, true);
+        try {
+            const { xml, durationMs } = await bridge.metamodel(file, this.openModelTexts(document, file), options);
+            const result: SolvedResult = {
+                status: 'solved', solutionId: -1, satisfiable: true, incremental: false, durationMs, xml, texts: [],
+                command: { label: 'metamodel', check: false, text: 'Metamodel', expects: -1, pos: null }
+            };
+            const entry: ResultEntry = {
+                id: this.nextEntryId++, file, solutionId: -1, result, instanceNumber: 1, finishedAt: new Date(),
+                generation: this.generation, isMetamodel: true
+            };
+            this.entries.push(entry);
+            run.status = 'metamodel';
+            run.entryId = entry.id;
+            run.durationMs = durationMs;
+            this.listener?.onRuns(this.runs, false);
+            this.listener?.onAutoVisualize(entry);
+        } catch (error) {
+            this.reportError(document, error, run);
+            this.listener?.onRuns(this.runs, false);
+        }
     }
 
     stop(): void {
@@ -406,6 +482,7 @@ export class Analyzer implements vscode.Disposable {
         void vscode.commands.executeCommand('setContext', 'alloy.running', true);
         this.log.appendLine('');
         this.log.appendLine(`=== ${path.basename(file)} — ${new Date().toLocaleString()} (${describeOptions(options)})`);
+        if (commands.length === 1) this.latest = { uri: document.uri.toString(), command: commands[0] };
         const batch = this.nextBatch++;
         const entries: ResultEntry[] = [];
         let first = true;
@@ -465,7 +542,9 @@ export class Analyzer implements vscode.Disposable {
             startedAt: new Date().toLocaleTimeString(),
             commandText: command.text,
             isCheck: command.kind === 'check',
-            commandPos: { file: document.uri.scheme === 'file' ? file : '', line: command.line + 1, col: command.character + 1, line2: command.line + 1, col2: command.character + 1 },
+            commandPos: command.line >= 0
+                ? { file: document.uri.scheme === 'file' ? file : '', line: command.line + 1, col: command.character + 1, line2: command.line + 1, col2: command.character + 1 }
+                : undefined,
             lines: [],
             status: 'running'
         };
@@ -513,9 +592,13 @@ export class Analyzer implements vscode.Disposable {
             run.entryId = entry.id;
             run.status = result.satisfiable ? 'sat' : 'unsat';
             if (!result.satisfiable) {
-                run.coreSize = result.core?.primary.length ?? 0;
+                // As in the Analyzer, the core is highlighted when its link is clicked.
+                const located = result.core?.primary.length ?? 0;
+                run.coreSize = located > 0 ? (result.coreMinimized?.after ?? located) : 0;
+                if (located > 0 && result.coreMinimized && result.coreMinimized.before > result.coreMinimized.after) {
+                    run.coreBefore = result.coreMinimized.before;
+                }
                 if (!run.coreSize) run.noCoreReason = result.coreAvailable ? 'No unsat core is available in this case.' : this.noCoreHint(options.solver);
-                this.showCore(result);
             }
             this.logResult(result);
             return entry;

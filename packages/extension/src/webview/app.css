@@ -361,3 +361,55 @@ body {
 .alloy-header button.alloy-back {
     padding: 2px 8px;
 }
+
+/* ------------------------------------------------------------ state navigation outside the graph view */
+
+.alloy-body {
+    display: flex;
+    flex-direction: column;
+}
+
+.alloy-body > .alloy-viz {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+
+.alloy-view {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.alloy-statenav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.alloy-statenav button {
+    font: inherit;
+    font-size: 12px;
+    padding: 1px 8px;
+    color: var(--vscode-button-secondaryForeground);
+    background: var(--vscode-button-secondaryBackground);
+    border: 1px solid transparent;
+    border-radius: 2px;
+    cursor: pointer;
+}
+
+.alloy-statenav button:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.alloy-eval-table {
+    margin: 2px 0 2px 1em;
+}
+
+.alloy-statenav .alloy-viz-timeline {
+    flex: 1 1 auto;
+    min-width: 0;
+    border-bottom: none;
+}

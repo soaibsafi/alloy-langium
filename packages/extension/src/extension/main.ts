@@ -70,6 +70,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             }
             await analyzer!.execute(doc, current.line);
         }),
+        vscode.commands.registerCommand('alloy.executeLatest', async () => {
+            const doc = vscode.window.activeTextEditor?.document;
+            await analyzer!.executeLatest(doc?.languageId === 'alloy' ? doc : undefined);
+        }),
+        vscode.commands.registerCommand('alloy.showMetamodel', async () => {
+            const doc = activeAlloyDocument();
+            if (doc) await analyzer!.showMetamodel(doc);
+        }),
         vscode.commands.registerCommand('alloy.executeAll', async () => {
             const doc = activeAlloyDocument();
             if (doc) await analyzer!.executeAll(doc);

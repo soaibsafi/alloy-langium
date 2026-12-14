@@ -53,7 +53,9 @@ const Outcome: React.FC<{ run: RunRecord, shownEntryId?: number, compact?: boole
             {compact ? null : run.coreSize ? (
                 <div className='alloy-outcome'>
                     <Link onClick={() => post({ type: 'showCore', entryId: run.entryId! })} title='Highlight the unsat core in the editor'>Core</Link>
-                    {` contains ${run.coreSize} top-level formula${run.coreSize === 1 ? '' : 's'}.`}
+                    {run.coreBefore !== undefined
+                        ? ` reduced from ${run.coreBefore} to ${run.coreSize} top-level formula${run.coreSize === 1 ? '' : 's'}.`
+                        : ` contains ${run.coreSize} top-level formula${run.coreSize === 1 ? '' : 's'}.`}
                 </div>
             ) : run.noCoreReason ? (
                 <div className='alloy-muted alloy-note'>{run.noCoreReason}</div>
@@ -88,6 +90,12 @@ const Run: React.FC<{ run: RunRecord, shownEntryId?: number }> = ({ run, shownEn
                 {'File written to '}
                 <Link onClick={() => post({ type: 'openFile', path: run.outputPath! })} title='Open the file'>{run.outputPath}</Link>
                 {run.durationMs !== undefined ? `. ${run.durationMs}ms.` : '.'}
+            </div>
+        )}
+        {run.status === 'metamodel' && (
+            <div className='alloy-outcome'>
+                <Link onClick={() => post({ type: 'showInstance', entryId: run.entryId! })} active={run.entryId === shownEntryId} title='Show the metamodel'>Metamodel</Link>
+                {' successfully generated.'}
             </div>
         )}
         {run.status === 'stopped' && <div className='alloy-outcome alloy-muted'>Stopped.</div>}
@@ -128,7 +136,7 @@ const Summary: React.FC<{ runs: RunRecord[], shownEntryId?: number }> = ({ runs,
                 <span className='alloy-muted'>#{i + 1}: </span>
                 {r.status === 'sat' || r.status === 'unsat'
                     ? <Outcome run={r} shownEntryId={shownEntryId} compact />
-                    : <span className='alloy-muted'>{{ error: 'error', transformed: 'file written', stopped: 'stopped', warnings: 'warnings', running: 'running' }[r.status]}</span>}
+                    : <span className='alloy-muted'>{{ error: 'error', transformed: 'file written', metamodel: 'metamodel', stopped: 'stopped', warnings: 'warnings', running: 'running' }[r.status]}</span>}
             </div>
         ))}
     </div>

@@ -119,6 +119,28 @@ describe.skipIf(!enabled)('Alloy bridge', () => {
         expect(result.xml).toContain('label="$helpers/linked"');
     }, 60_000);
 
+    it('returns the text of each state of a trace', async () => {
+        const trace = await execute(2) as SolvedResult;
+        expect(trace.texts).toHaveLength(trace.traceLength!);
+        expect(trace.texts![0]).toContain('this/Node');
+    }, 60_000);
+
+    it('writes the metamodel', async () => {
+        const { xml } = await bridge.metamodel(model, {}, DEFAULT_OPTIONS);
+        expect(xml).toContain('metamodel="yes"');
+        expect(xml).toContain('label="this/Node"');
+    }, 60_000);
+
+    it("runs Alloy's default command for a model without commands", async () => {
+        const file = path.join(root, 'test', 'fixtures', 'nocommands.als');
+        expect(scanCommands(fs.readFileSync(file, 'utf8'))).toEqual([]);
+        // Line 0 matches no command, so the bridge falls back to index 0: the default command.
+        const result = await bridge.execute({ file, files: {}, line: 0, index: 0, options: DEFAULT_OPTIONS }) as SolvedResult;
+        expect(result.status).toBe('solved');
+        expect(result.command.label).toBe('Default');
+        expect(result.command.pos).toBeNull();
+    }, 60_000);
+
     it('analyzes unsaved text and reports errors with positions', async () => {
         const error = await execute(0, 'sig A {}\nrun { some B } for 2').catch(e => e);
         expect(error).toBeInstanceOf(BridgeError);

@@ -16,8 +16,8 @@ export interface SolutionPayload {
     entryId: number
     /** Alloy's solution XML (A4Solution.writeXML). */
     xml: string
-    /** Alloy's text form of the instance (A4Solution.toString). */
-    text: string
+    /** Alloy's text form of each state (A4Solution.toString(state)). */
+    texts: string[]
     commandText: string
     commandLabel: string
     isCheck: boolean
@@ -32,6 +32,8 @@ export interface SolutionPayload {
     hasConfigs: boolean
     /** How this solution was found from the previous one; absent for a command's first solution. */
     enumeratedBy?: EnumerateMode
+    /** The metamodel (sigs and fields) rather than an instance. */
+    isMetamodel?: boolean
 }
 
 /**
@@ -50,7 +52,7 @@ export interface RunRecord {
     commandPos?: SourcePos
     /** Progress lines from the solver (options, variables and clauses, minimization). */
     lines: string[]
-    status: 'running' | 'sat' | 'unsat' | 'transformed' | 'error' | 'warnings' | 'stopped'
+    status: 'running' | 'sat' | 'unsat' | 'transformed' | 'metamodel' | 'error' | 'warnings' | 'stopped'
     /** The run/check label, e.g. the predicate or assertion name. */
     label?: string
     /** From the command's "expect": 1 satisfiable, 0 unsatisfiable, -1 none. */
@@ -60,6 +62,8 @@ export interface RunRecord {
     entryId?: number
     /** Number of top-level formulas in the unsat core; 0 when there is none. */
     coreSize?: number
+    /** The core's size before minimization, when it was minimized. */
+    coreBefore?: number
     /** Why there is no core, when the command is unsatisfiable. */
     noCoreReason?: string
     /** The file a transformer solver (CNF, KK, electrod.elo) wrote. */

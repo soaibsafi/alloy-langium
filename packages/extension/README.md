@@ -22,19 +22,21 @@ You can do either later with **Alloy: Download Alloy Analyzer Jar** and **Alloy:
 |---|---|
 | Code lens **Execute / Check** above a `run` or `check` | executes that command |
 | ▶ in the editor toolbar, `Ctrl+Shift+A E` | executes the command at or above the cursor |
+| `Ctrl+Shift+A L`, **Alloy: Execute Latest Command** | executes the last executed command again, even after editing |
 | `Ctrl+Shift+A A` | executes all commands |
 | `Ctrl+Shift+A C` | picks a command to execute |
 | `Ctrl+Shift+A V` | shows the latest instance |
+| `Ctrl+Shift+A M`, **Alloy: Show Metamodel** | shows the model's sigs and fields as a graph |
 | **Alloy: Show Results** | shows the results pane |
 | ⏹ in the editor toolbar | stops the analysis |
 
-The analysis uses the text in your editors, including unsaved changes.
+The analysis uses the text in your editors, including unsaved changes. A model without commands gets Alloy's default command (`run {}` with the default scope). The editor toolbar's **…** menu also has Execute Latest, Execute All, Show Metamodel and Show Results.
 
 Results appear in the **Alloy Analyzer** panel, worded as in the Alloy Analyzer's message pane: `Executing "…"`, the solver's statistics, then the outcome. The outcome has links:
 
 - **Instance** / **Counterexample** opens the instance in the visualizer. Instances open only when you click, as in the Alloy Analyzer, unless `alloy.analyzer.autoVisualize` is on.
 - **Predicate** / **Assertion** goes to the command in the source.
-- **Core** highlights the unsat core in the editor.
+- **Core** highlights the unsat core in the editor. As in the Alloy Analyzer, it is highlighted only when you click the link.
 - **Warning #n** and errors go to their location.
 
 The **Alloy Analyzer** output channel keeps a plain-text log.
@@ -69,9 +71,11 @@ As in the Alloy Analyzer, *infer partial instance* is off by default.
 Open it from an **Instance** or **Counterexample** link. **‹ Results** goes back.
 
 - **Graph**: Alloy's visualizer, ported to the web. Drag nodes, pan, and zoom. Right-click for quick theme options and SVG/PNG export. **Theme** opens the theme editor, which can load and save `.thm` files.
-- **Tree / Table / Text**: other views of the same instance.
+- **Tree / Table / Text**: other views of the same instance. Text shows the current state, as Alloy does.
+- **States** of a trace: ← / → (buttons or keys) and the trace overview, in every view.
 - **Next**, **New Config / New Trace / New Init / New Fork**: ask the solver for another instance. Only the most recent result can be explored, as in the Alloy Analyzer.
-- **Evaluator**: evaluates expressions and formulas in the instance, in the current state for temporal models. Atoms such as `Node$0` can be named directly.
+- **Evaluator**: evaluates expressions and formulas in the instance, in the current state for temporal models. Atoms such as `Node$0` can be named directly. Sets and relations are shown as tables.
+- **Metamodel**: Show Metamodel draws one node per sig with `extends` / `in` edges and the fields between sigs.
 
 Themes are remembered per model.
 

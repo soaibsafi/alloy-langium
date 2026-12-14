@@ -5,6 +5,11 @@ import { instanceTree } from '../../src/webview/viz/core/instanceTree';
 // Solution XML written by the bridge (A4Solution.writeXML) for test/fixtures/*.als.
 import staticXml from '../fixtures/static.xml?raw';
 import temporalXml from '../fixtures/temporal.xml?raw';
+// Metamodel XML (A4SolutionWriter.writeMetamodel) for the same fixtures.
+import staticMetaXml from '../fixtures/static.meta.xml?raw';
+import modelMetaXml from '../fixtures/model.meta.xml?raw';
+import { makeGraph } from '../../src/webview/viz/core/graphMaker';
+import { VizTheme } from '../../src/webview/viz/core/theme';
 
 describe('parseXml', () => {
     it('groups children by tag and decodes attributes', () => {
@@ -41,5 +46,33 @@ describe('solution XML for the visualizer', () => {
 
     it('rejects XML that is not a solution', () => {
         expect(() => solutionXmlToResponse('<foo/>')).toThrow(/not an Alloy solution/);
+    });
+});
+
+describe('metamodel', () => {
+    const metrics = { width: (s: string) => s.length * 7, ascent: 10, lineHeight: 13 };
+
+    it('builds the metamodel graph from the sig declarations', () => {
+        const trace = readAlloyTrace(solutionXmlToResponse(staticMetaXml));
+        const meta = trace.states[0];
+        expect(meta.isMetamodel).toBe(true);
+        const atoms = meta.atoms.map(a => a.toString());
+        // One node per user sig; univ, Int and String are hidden because no field uses them.
+        expect(atoms).toEqual(expect.arrayContaining(['Person', 'Man', 'Woman', 'Eve']));
+        expect(atoms).not.toContain('univ');
+        const rel = (name: string) => meta.model.relations.find(r => r.name === name);
+        expect(meta.relation2tuples(rel('extends')!).map(t => t.atoms.map(a => a.toString()).join('->')))
+            .toEqual(expect.arrayContaining(['Man->Person', 'Woman->Person']));
+        expect(meta.relation2tuples(rel('in')!).map(t => t.atoms.map(a => a.toString()).join('->'))).toEqual(['Eve->Woman']);
+        expect(rel('parent')).toBeDefined();
+        expect(meta.model.sets.map(s => s.name)).toEqual(expect.arrayContaining(['abstract', 'one']));
+        const graph = makeGraph(meta, VizTheme.createDefault(meta.model), { metrics, projection: new Map() } as never);
+        expect(graph.nodes.length).toBeGreaterThanOrEqual(4);
+    });
+
+    it('marks var sigs in temporal models', () => {
+        const meta = readAlloyTrace(solutionXmlToResponse(modelMetaXml)).states[0];
+        expect(meta.model.sets.map(s => s.name)).toContain('var');
+        expect(meta.atoms.map(a => a.toString())).toEqual(expect.arrayContaining(['Node', 'Root', 'Marked']));
     });
 });

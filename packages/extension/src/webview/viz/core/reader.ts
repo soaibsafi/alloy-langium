@@ -17,6 +17,7 @@ import {
     INT_MAX,
     ElementFlags,
 } from './model';
+import { readMetamodel } from './metamodel';
 
 /** Trace-level information shared by all states. */
 export interface AlloyTrace {
@@ -51,6 +52,10 @@ export interface XmlSig {
     isMeta: boolean;
     isEnum: boolean;
     isVar: boolean;
+    isLone: boolean;
+    isSome: boolean;
+    /** A subset sig declared with "=" instead of "in". */
+    isExact: boolean;
     isPrim: boolean;
 }
 
@@ -112,6 +117,9 @@ function readState(inst: Json): XmlState {
             isMeta: yes(s.meta),
             isEnum: yes(s.enum),
             isVar: yes(s.var),
+            isLone: yes(s.lone),
+            isSome: yes(s.some),
+            isExact: yes(s.exact),
             isPrim: s.parentID != null || label === 'univ',
         };
     });
@@ -125,7 +133,7 @@ function readState(inst: Json): XmlState {
 }
 
 /** Removes "this/" (Util.tailThis). */
-const tailThis = (s: string) => s.replace(/this\//g, '');
+export const tailThis = (s: string) => s.replace(/this\//g, '');
 
 /** Keeps the part after the last "/", preserving a leading "$" (Util.tail). */
 function tail(s: string): string {
@@ -353,6 +361,7 @@ export function readAlloyTrace(response: Json): AlloyTrace {
     const xmlInstances = asArray(response?.alloy?.instance);
     if (xmlInstances.length === 0) throw new Error('The response does not contain an Alloy instance.');
     const first = xmlInstances[0];
+    if (yes(first.metamodel)) return readMetamodel(readState(first), str(first.command ?? ''));
     const traceLength = Math.max(1, Number(first.tracelength ?? 1));
     const loopLength = Number(first.looplength ?? 1);
     const isTemporal = Number(first.maxtrace ?? -1) >= 0;

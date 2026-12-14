@@ -43,6 +43,18 @@
                 "icon": "$(play)"
             },
             {
+                "command": "alloy.executeLatest",
+                "title": "Execute Latest Command",
+                "category": "Alloy",
+                "icon": "$(debug-rerun)"
+            },
+            {
+                "command": "alloy.showMetamodel",
+                "title": "Show Metamodel",
+                "category": "Alloy",
+                "icon": "$(type-hierarchy-sub)"
+            },
+            {
                 "command": "alloy.executeAll",
                 "title": "Execute All Commands",
                 "category": "Alloy",
@@ -124,6 +136,26 @@
                     "command": "alloy.showModelStats",
                     "when": "resourceLangId == alloy",
                     "group": "navigation@3"
+                },
+                {
+                    "command": "alloy.executeLatest",
+                    "when": "resourceLangId == alloy && !alloy.running",
+                    "group": "1_alloy@1"
+                },
+                {
+                    "command": "alloy.executeAll",
+                    "when": "resourceLangId == alloy && !alloy.running",
+                    "group": "1_alloy@2"
+                },
+                {
+                    "command": "alloy.showMetamodel",
+                    "when": "resourceLangId == alloy && !alloy.running",
+                    "group": "1_alloy@3"
+                },
+                {
+                    "command": "alloy.showResults",
+                    "when": "resourceLangId == alloy",
+                    "group": "1_alloy@4"
                 }
             ],
             "commandPalette": [
@@ -133,6 +165,10 @@
                 },
                 {
                     "command": "alloy.executeAll",
+                    "when": "editorLangId == alloy"
+                },
+                {
+                    "command": "alloy.showMetamodel",
                     "when": "editorLangId == alloy"
                 },
                 {
@@ -163,6 +199,17 @@
                 "command": "alloy.executeAll",
                 "key": "ctrl+shift+a a",
                 "mac": "cmd+shift+a a",
+                "when": "editorLangId == alloy"
+            },
+            {
+                "command": "alloy.executeLatest",
+                "key": "ctrl+shift+a l",
+                "mac": "cmd+shift+a l"
+            },
+            {
+                "command": "alloy.showMetamodel",
+                "key": "ctrl+shift+a m",
+                "mac": "cmd+shift+a m",
                 "when": "editorLangId == alloy"
             },
             {

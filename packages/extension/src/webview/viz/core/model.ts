@@ -128,8 +128,14 @@ export class AlloySet {
         return `${this.name} :  ${this.type.name}`;
     }
 
-    // Metamodel-only sets; kept so default theme settings match Alloy's.
+    // Metamodel-only sets (AlloySet.java); VAR is also used by the default theme.
+    static readonly ABSTRACT = new AlloySet('abstract', AlloyType.UNIV);
+    static readonly ONE = new AlloySet('one', AlloyType.UNIV);
+    static readonly LONE = new AlloySet('lone', AlloyType.UNIV);
+    static readonly SOME = new AlloySet('some', AlloyType.UNIV);
     static readonly VAR = new AlloySet('var', AlloyType.UNIV);
+    static readonly ENUM = new AlloySet('enum', AlloyType.UNIV);
+    static readonly ENUMMEM = new AlloySet('enum-member', AlloyType.UNIV);
 }
 
 /** A relation of arity >= 2. Equal iff same name and same list of types. */

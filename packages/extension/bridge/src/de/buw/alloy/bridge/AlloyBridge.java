@@ -30,6 +30,7 @@ import edu.mit.csail.sdg.parser.CompModule;
 import edu.mit.csail.sdg.parser.CompUtil;
 import edu.mit.csail.sdg.translator.A4Options;
 import edu.mit.csail.sdg.translator.A4Solution;
+import edu.mit.csail.sdg.translator.A4SolutionWriter;
 import edu.mit.csail.sdg.translator.TranslateAlloyToKodkod;
 import kodkod.engine.satlab.SATFactory;
 
@@ -111,6 +112,9 @@ public final class AlloyBridge {
                     break;
                 case "eval" :
                     result = eval(params);
+                    break;
+                case "metamodel" :
+                    result = metamodel(params);
                     break;
                 case "shutdown" :
                     respond(id, Collections.emptyMap());
@@ -233,7 +237,8 @@ public final class AlloyBridge {
         seen.clear();
 
         long start = System.nanoTime();
-        A4Solution sol = TranslateAlloyToKodkod.execute_command(rep, module.getAllReachableSigs(), cmd, options);
+        // As the Analyzer and the CLI do; for the book's models this shows the book's instances.
+        A4Solution sol = TranslateAlloyToKodkod.execute_commandFromBook(rep, module.getAllReachableSigs(), cmd, options);
         long elapsed = (System.nanoTime() - start) / 1_000_000;
 
         // Transformer "solvers" (CNF, KK, electrod.elo) write a file instead of solving.
@@ -254,7 +259,30 @@ public final class AlloyBridge {
         if (sol.satisfiable())
             seen.add(sol.toString());
         Map<String,Object> result = describeSolution(sol, elapsed, options);
+        if (!sol.satisfiable() && rep.coreBefore >= 0) {
+            Map<String,Object> minimized = new LinkedHashMap<>();
+            minimized.put("before", rep.coreBefore);
+            minimized.put("after", rep.coreAfter);
+            result.put("coreMinimized", minimized);
+        }
         result.put("warnings", warnings);
+        return result;
+    }
+
+    /** The metamodel of the model (its sigs and fields), as the Analyzer's "Show Metamodel". */
+    private Map<String,Object> metamodel(Map<String,Object> params) throws Err {
+        long start = System.nanoTime();
+        CompModule module = parse(params, new ArrayList<>(), null);
+        StringWriter sw = new StringWriter();
+        PrintWriter pw = new PrintWriter(sw);
+        pw.print("<alloy builddate=\"" + Version.buildDate() + "\">\n\n");
+        String file = Json.str(params, "file", "");
+        A4SolutionWriter.writeMetamodel(module.getAllReachableSigs(), Util.canon(file).replace('\\', '/'), pw);
+        pw.print("\n</alloy>");
+        pw.flush();
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("xml", sw.toString());
+        result.put("durationMs", (System.nanoTime() - start) / 1_000_000);
         return result;
     }
 
@@ -408,7 +436,11 @@ public final class AlloyBridge {
             sol.writeXML(pw, world.getAllReachableUserDefinedFunc(), Collections.<String,String> emptyMap());
             pw.flush();
             result.put("xml", sw.toString());
-            result.put("text", sol.toString());
+            // Per state, as the visualizer's Text view shows them.
+            List<Object> texts = new ArrayList<>();
+            for (int i = 0; i < sol.getTraceLength(); i++)
+                texts.add(sol.toString(i));
+            result.put("texts", texts);
         } else {
             Pair<Set<Pos>,Set<Pos>> core = sol.highLevelCore();
             List<Object> a = new ArrayList<>(), b = new ArrayList<>();
@@ -524,6 +556,8 @@ public final class AlloyBridge {
         private final List<Object> warnings;
         /** The file written by a transformer solver (CNF, KK, electrod.elo), if any. */
         String                     output;
+        /** Top-level formulas in the unsat core before and after minimization; -1 if not minimized. */
+        int                        coreBefore = -1, coreAfter = -1;
 
         Reporter(List<Object> warnings) {
             this.warnings = warnings;
@@ -566,6 +600,8 @@ public final class AlloyBridge {
 
         @Override
         public void minimized(Object cmd, int before, int after) {
+            coreBefore = before;
+            coreAfter = after;
             log("   The unsat core was minimized from " + before + " to " + after + " entries.");
         }
     }

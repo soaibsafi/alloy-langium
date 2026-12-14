@@ -57,8 +57,11 @@ export interface SolvedResult {
     loopState?: number
     hasConfigs?: boolean
     xml?: string
-    text?: string
+    /** A4Solution.toString(state) for each state, as the visualizer's Text view shows them. */
+    texts?: string[]
     core?: { primary: Pos[], secondary: Pos[] }
+    /** Top-level formulas in the unsat core before and after minimization. */
+    coreMinimized?: { before: number, after: number }
     coreAvailable?: boolean
     warnings?: BridgeWarning[]
 }
@@ -180,6 +183,11 @@ export class Bridge {
 
     enumerate(solutionId: number, mode: EnumerateMode, state = 0): Promise<EnumerateResult> {
         return this.request('enumerate', { solutionId, mode, state }) as Promise<EnumerateResult>;
+    }
+
+    /** The metamodel XML of the model (A4SolutionWriter.writeMetamodel). */
+    metamodel(file: string, files: Record<string, string>, options: object): Promise<{ xml: string, durationMs: number }> {
+        return this.request('metamodel', { file, files, options }) as Promise<{ xml: string, durationMs: number }>;
     }
 
     eval(solutionId: number, expr: string, state: number): Promise<{ value: string }> {

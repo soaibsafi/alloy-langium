@@ -88,7 +88,7 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
             solution: {
                 entryId: entry.id,
                 xml: r.xml ?? '',
-                text: r.text ?? '',
+                texts: r.texts ?? [],
                 commandText: r.command.text,
                 commandLabel: r.command.label,
                 isCheck: r.command.check,
@@ -98,7 +98,8 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
                 current: this.analyzer.isCurrent(entry),
                 fileName: path.basename(entry.file),
                 hasConfigs: r.hasConfigs !== false,
-                enumeratedBy: entry.enumeratedBy
+                enumeratedBy: entry.enumeratedBy,
+                isMetamodel: entry.isMetamodel
             }
         };
     }

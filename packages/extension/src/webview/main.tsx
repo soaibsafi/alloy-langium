@@ -11,6 +11,8 @@ import { readXmlStates } from './viz/core/reader';
 import { evaluate, getPref, handleHostMessage, post, setPref } from './host';
 import type { EnumerateMode, RunRecord, SolutionPayload, ToWebview } from './protocol';
 import { ResultsView } from './ResultsView';
+import TraceTimeline from './viz/components/TraceTimeline';
+import { tupleRows } from './evalFormat';
 import { solutionXmlToResponse } from './xml';
 import { TableView } from './TableView';
 import './app.css';
@@ -80,11 +82,31 @@ const App: React.FC = () => {
         if (!solution?.xml) return null;
         try {
             const response = solutionXmlToResponse(solution.xml);
-            return { response, trace: readAlloyTrace(response), error: null as string | null };
+            const trace = readAlloyTrace(response);
+            // The table view reads the XML states; the metamodel has none.
+            const xmlStates = solution.isMetamodel ? [] : readXmlStates(response);
+            return { response, trace, xmlStates, error: null as string | null };
         } catch (e) {
-            return { response: null, trace: null, error: e instanceof Error ? e.message : String(e) };
+            return { response: null, trace: null, xmlStates: [], error: e instanceof Error ? e.message : String(e) };
         }
     }, [solution]);
+
+    // ← and → step through the states of a trace in every view, as in the Analyzer.
+    const temporalShown = mode === 'instance' && !!parsed?.trace?.isTemporal;
+    useEffect(() => {
+        if (!temporalShown) return;
+        const onKey = (e: KeyboardEvent) => {
+            const target = e.target as HTMLElement | null;
+            if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+            if (e.altKey || e.ctrlKey || e.metaKey) return;
+            if (e.key === 'ArrowLeft') setPosition((p) => Math.max(0, p - 1));
+            else if (e.key === 'ArrowRight') setPosition((p) => p + 1);
+            else return;
+            e.preventDefault();
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [temporalShown]);
 
     const changeView = (v: View) => {
         setView(v);
@@ -117,6 +139,8 @@ const App: React.FC = () => {
 
     const trace = parsed?.trace ?? null;
     const isTemporal = !!trace?.isTemporal;
+    const isMeta = !!solution.isMetamodel;
+    const shownView: View = isMeta ? 'graph' : view;
     const state = trace ? normalizeState(position, trace.traceLength, trace.loopState) : 0;
     const canEnumerate = solution.current && solution.incremental && !busy;
     const disabledReason = !solution.current
@@ -151,21 +175,21 @@ const App: React.FC = () => {
             <div className='alloy-header'>
                 <button className='alloy-back' onClick={() => setMode('results')} title='Back to the results'>‹ Results</button>
                 <div className='alloy-title' title={solution.commandText}>
-                    <span className={solution.isCheck ? 'alloy-badge check' : 'alloy-badge run'}>{solution.isCheck ? 'Counterexample' : 'Instance'}</span>
+                    <span className={solution.isCheck ? 'alloy-badge check' : 'alloy-badge run'}>{isMeta ? 'Metamodel' : solution.isCheck ? 'Counterexample' : 'Instance'}</span>
                     <a href='#' onClick={(e) => { e.preventDefault(); post({ type: 'showSource' }); }} title={`Open ${solution.fileName}`}>
                         {solution.commandText}
                     </a>
                     {solution.instanceNumber > 1 && <span className='alloy-muted'> · solution {solution.instanceNumber}</span>}
                     {isTemporal && trace && <span className='alloy-muted'> · state {state} · trace of {trace.traceLength} state{trace.traceLength === 1 ? '' : 's'}, looping back to state {trace.loopState}</span>}
                 </div>
-                <div className='alloy-tabs' role='tablist'>
+                {!isMeta && <div className='alloy-tabs' role='tablist'>
                     {(['graph', 'tree', 'table', 'text'] as View[]).map((v) => (
                         <button key={v} role='tab' aria-selected={view === v} className={view === v ? 'active' : ''} onClick={() => changeView(v)}>
                             {{ graph: 'Graph', tree: 'Tree', table: 'Table', text: 'Text' }[v]}
                         </button>
                     ))}
-                </div>
-                <div className='alloy-actions'>
+                </div>}
+                {!isMeta && <div className='alloy-actions'>
                     {isTemporal ? (
                         <>
                             {enumButton('config', 'New Config', 'Show a new configuration (the static relations change)')}
@@ -183,9 +207,9 @@ const App: React.FC = () => {
                     >
                         Evaluator
                     </button>
-                </div>
+                </div>}
             </div>
-            {!solution.current && (
+            {!solution.current && !isMeta && (
                 <div className='alloy-banner'>This is an earlier result. New solutions and the evaluator need the most recent one: execute the command again.</div>
             )}
             {exhausted.size > 0 && (
@@ -199,17 +223,28 @@ const App: React.FC = () => {
                     <div className='alloy-empty'>Cannot read this instance: {parsed.error}</div>
                 ) : (
                     <>
-                        {view === 'graph' && parsed?.response && (
+                        {shownView === 'graph' && parsed?.response && (
                             <AlloyVisualizer response={parsed.response} height='100%' position={position} onPositionChange={setPosition} />
                         )}
-                        {view === 'tree' && parsed?.response && <InstanceTree response={parsed.response} state={state} height='100%' />}
-                        {view === 'table' && parsed?.response && <TableView states={readXmlStates(parsed.response)} state={state} />}
-                        {view === 'text' && <pre className='alloy-text'>{solution.text}</pre>}
+                        {shownView !== 'graph' && isTemporal && trace && (
+                            <div className='alloy-statenav'>
+                                <button onClick={() => setPosition(Math.max(0, position - 1))} disabled={position === 0} title='Previous state (←)'>
+                                    {position > 0 ? '←' : '⇤'}
+                                </button>
+                                <button onClick={() => setPosition(position + 1)} title='Next state (→)'>→</button>
+                                <TraceTimeline position={position} panes={1} traceLength={trace.traceLength} loopState={trace.loopState} onSelect={setPosition} />
+                            </div>
+                        )}
+                        <div className={shownView !== 'graph' && isTemporal ? 'alloy-view with-nav' : 'alloy-view'}>
+                            {shownView === 'tree' && parsed?.response && <InstanceTree response={parsed.response} state={state} height='100%' />}
+                            {shownView === 'table' && <TableView states={parsed?.xmlStates ?? []} state={state} />}
+                            {shownView === 'text' && <pre className='alloy-text'>{solution.texts[state] ?? solution.texts.join('\n')}</pre>}
+                        </div>
                     </>
                 )}
                 {busy && <div className='alloy-busy'><span className='alloy-spinner' /> {busy}</div>}
             </div>
-            {showEval && <Evaluator enabled={solution.current && !busy} state={state} isTemporal={isTemporal} resetKey={solution.entryId} />}
+            {showEval && !isMeta && <Evaluator enabled={solution.current && !busy} state={state} isTemporal={isTemporal} resetKey={solution.entryId} />}
         </div>
     );
 };
@@ -261,7 +296,7 @@ const Evaluator: React.FC<{ enabled: boolean, state: number, isTemporal: boolean
                 {lines.map((l, i) => (
                     <div key={i} className='alloy-eval-line'>
                         <div className='alloy-eval-expr'>{isTemporal ? `[state ${l.state}] ` : ''}{l.expr}</div>
-                        {l.error ? <div className='alloy-eval-error'>{l.error}</div> : <div className='alloy-eval-value'>{l.value}</div>}
+                        {l.error ? <div className='alloy-eval-error'>{l.error}</div> : <EvalValue value={l.value ?? ''} />}
                     </div>
                 ))}
             </div>
@@ -275,6 +310,19 @@ const Evaluator: React.FC<{ enabled: boolean, state: number, isTemporal: boolean
                 spellCheck={false}
             />
         </div>
+    );
+};
+
+const EvalValue: React.FC<{ value: string }> = ({ value }) => {
+    const rows = tupleRows(value);
+    if (!rows) return <div className='alloy-eval-value'>{value}</div>;
+    if (rows.length === 0) return <div className='alloy-eval-value alloy-muted'>{'{}'} (empty)</div>;
+    return (
+        <table className='alloy-table alloy-eval-table'>
+            <tbody>
+                {rows.map((r, i) => <tr key={i}>{r.map((a, k) => <td key={k}>{a}</td>)}</tr>)}
+            </tbody>
+        </table>
     );
 };
 
