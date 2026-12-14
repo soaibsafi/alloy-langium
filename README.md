@@ -48,7 +48,13 @@ A versatile CLI tool built with Commander.js and Chalk for interacting with Allo
 
 3. `packages/extension` (`vscode-alloy-langium`)
 
-The VS Code extension that connects to the language server via IPC. Contributes custom editor commands, an active status bar item, and output channel logging.
+The VS Code extension that connects to the language server via IPC, and runs the Alloy Analyzer and Visualizer (see [packages/extension](packages/extension/README.md)):
+
+- `src/extension/alloy/`: executing run/check commands, options, results, diagnostics, and unsat cores. It talks to Alloy through a small Java bridge.
+- `bridge/`: the Java bridge (`AlloyBridge.java`), compiled to `out/bridge/alloy-bridge.jar`. It runs on the user's own Alloy jar, which is not distributed, and speaks JSON lines over stdin/stdout. That lets it keep solver sessions open for Next / New Config / New Trace / New Init / New Fork and the evaluator.
+- `src/webview/`: the visualizer webview, a React app around a TypeScript port of Alloy's visualizer (`viz/`).
+
+Building the bridge needs a JDK 17+ and an Alloy jar to compile against. It uses `$ALLOY_JAR` or `packages/lib/org.alloytools.alloy.dist.jar`, or downloads the release with `npm run build:bridge --workspace packages/extension -- --download`. Without them the bridge step is skipped with a warning. The bridge integration tests also need the jar and are skipped without it.
 
 ---
 

@@ -1,0 +1,89 @@
+/** Messages between the extension and the Alloy Analyzer webview. Shared by both sides; no DOM types. */
+
+export type EnumerateMode = 'next' | 'config' | 'trace' | 'init' | 'fork';
+
+/** A source position, 1-based like Alloy's (end column inclusive). */
+export interface SourcePos {
+    file: string
+    line: number
+    col: number
+    line2: number
+    col2: number
+}
+
+export interface SolutionPayload {
+    /** Identifies the result; a new id means a new instance. */
+    entryId: number
+    /** Alloy's solution XML (A4Solution.writeXML). */
+    xml: string
+    /** Alloy's text form of the instance (A4Solution.toString). */
+    text: string
+    commandText: string
+    commandLabel: string
+    isCheck: boolean
+    outcome: string
+    instanceNumber: number
+    /** The solver can enumerate further solutions. */
+    incremental: boolean
+    /** This is the newest solution, so it can still be enumerated and evaluated. */
+    current: boolean
+    fileName: string
+}
+
+/**
+ * One executed command, as the Analyzer reports it in its message pane:
+ * "Executing ...", the solver's statistics, then the outcome with links.
+ */
+export interface RunRecord {
+    id: number
+    /** Commands executed together (one "Execute" or "Execute All") share a batch. */
+    batch: number
+    fileName: string
+    startedAt: string
+    commandText: string
+    isCheck: boolean
+    /** Where the command is, for the Predicate/Assertion link. */
+    commandPos?: SourcePos
+    /** Progress lines from the solver (options, variables and clauses, minimization). */
+    lines: string[]
+    status: 'running' | 'sat' | 'unsat' | 'error' | 'warnings' | 'stopped'
+    /** The run/check label, e.g. the predicate or assertion name. */
+    label?: string
+    /** From the command's "expect": 1 satisfiable, 0 unsatisfiable, -1 none. */
+    expects?: number
+    durationMs?: number
+    /** The result to show for the "Instance"/"Counterexample" and "Core" links. */
+    entryId?: number
+    /** Number of top-level formulas in the unsat core; 0 when there is none. */
+    coreSize?: number
+    /** Why there is no core, when the command is unsatisfiable. */
+    noCoreReason?: string
+    error?: { message: string, kind: string, pos?: SourcePos }
+    warnings?: { message: string, pos?: SourcePos }[]
+}
+
+export type ToWebview =
+    | { type: 'runs', runs: RunRecord[] }
+    | { type: 'solution', solution: SolutionPayload }
+    | { type: 'showResults' }
+    | { type: 'busy', busy: boolean, label?: string }
+    | { type: 'exhausted' }
+    | { type: 'evalResult', requestId: number, value?: string, error?: string }
+    | { type: 'confirmResult', requestId: number, ok: boolean }
+    | { type: 'themes', themes: Record<string, unknown> };
+
+export type FromWebview =
+    | { type: 'ready' }
+    | { type: 'showInstance', entryId: number }
+    | { type: 'showCore', entryId: number }
+    | { type: 'goto', pos: SourcePos }
+    | { type: 'stop' }
+    | { type: 'clearResults' }
+    | { type: 'openSetting', id: string }
+    | { type: 'enumerate', mode: EnumerateMode, state: number }
+    | { type: 'eval', requestId: number, expr: string, state: number }
+    | { type: 'confirm', requestId: number, message: string }
+    | { type: 'alert', message: string }
+    | { type: 'saveFile', fileName: string, data: string, encoding: 'utf8' | 'base64' }
+    | { type: 'saveTheme', signature: string, theme: unknown }
+    | { type: 'showSource' };

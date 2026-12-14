@@ -1,14 +1,27 @@
 {
     "name": "vscode-alloy-langium",
-    "description": "The extension specific package",
+    "description": "Alloy 6 language support with the Alloy Analyzer and Visualizer: diagnostics, type checking and navigation, run/check commands, instance and counterexample visualization, temporal traces and an evaluator, using your own Alloy jar.",
     "version": "0.0.1",
     "displayName": "Alloy Language Server & Tools",
+    "publisher": "Soaibuzzaman",
+    "license": "MIT",
     "type": "module",
     "engines": {
-        "vscode": "^1.67.0"
+        "vscode": "^1.75.0"
     },
     "categories": [
-        "Programming Languages"
+        "Programming Languages",
+        "Linters",
+        "Visualization",
+        "Other"
+    ],
+    "keywords": [
+        "alloy",
+        "alloy6",
+        "formal methods",
+        "model finding",
+        "relational logic",
+        "temporal logic"
     ],
     "contributes": {
         "languages": [{
@@ -24,6 +37,61 @@
         }],
         "commands": [
             {
+                "command": "alloy.executeCommand",
+                "title": "Execute Command at Cursor",
+                "category": "Alloy",
+                "icon": "$(play)"
+            },
+            {
+                "command": "alloy.executeAll",
+                "title": "Execute All Commands",
+                "category": "Alloy",
+                "icon": "$(run-all)"
+            },
+            {
+                "command": "alloy.listCommands",
+                "title": "Execute Command…",
+                "category": "Alloy"
+            },
+            {
+                "command": "alloy.stop",
+                "title": "Stop Analysis",
+                "category": "Alloy",
+                "icon": "$(debug-stop)"
+            },
+            {
+                "command": "alloy.showVisualizer",
+                "title": "Show Latest Instance",
+                "category": "Alloy",
+                "icon": "$(type-hierarchy)"
+            },
+            {
+                "command": "alloy.showResults",
+                "title": "Show Results",
+                "icon": "$(output)",
+                "category": "Alloy"
+            },
+            {
+                "command": "alloy.selectSolver",
+                "title": "Select SAT Solver…",
+                "category": "Alloy"
+            },
+            {
+                "command": "alloy.downloadAlloy",
+                "title": "Download Alloy Analyzer Jar",
+                "category": "Alloy"
+            },
+            {
+                "command": "alloy.selectAlloyJar",
+                "title": "Select Alloy Analyzer Jar…",
+                "category": "Alloy"
+            },
+            {
+                "command": "alloy.openSettings",
+                "title": "Open Settings",
+                "category": "Alloy"
+            },
+            {
                 "command": "alloy.showModelStats",
                 "title": "Alloy: Show Model Statistics & Complexity",
                 "category": "Alloy",
@@ -38,12 +106,43 @@
         "menus": {
             "editor/title": [
                 {
+                    "command": "alloy.executeCommand",
+                    "when": "resourceLangId == alloy && !alloy.running",
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "alloy.stop",
+                    "when": "resourceLangId == alloy && alloy.running",
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "alloy.showVisualizer",
+                    "when": "resourceLangId == alloy",
+                    "group": "navigation@2"
+                },
+                {
                     "command": "alloy.showModelStats",
                     "when": "resourceLangId == alloy",
-                    "group": "navigation"
+                    "group": "navigation@3"
                 }
             ],
             "commandPalette": [
+                {
+                    "command": "alloy.executeCommand",
+                    "when": "editorLangId == alloy"
+                },
+                {
+                    "command": "alloy.executeAll",
+                    "when": "editorLangId == alloy"
+                },
+                {
+                    "command": "alloy.listCommands",
+                    "when": "editorLangId == alloy"
+                },
+                {
+                    "command": "alloy.stop",
+                    "when": "alloy.running"
+                },
                 {
                     "command": "alloy.showModelStats",
                     "when": "editorLangId == alloy"
@@ -53,37 +152,206 @@
                 }
             ]
         },
-        "configuration": {
-            "type": "object",
-            "title": "Alloy",
-            "properties": {
-                "alloy.server.maxNumberOfProblems": {
-                    "scope": "resource",
-                    "type": "number",
-                    "default": 100,
-                    "description": "Controls the maximum number of problems produced by the Alloy server."
-                },
-                "alloy.trace.server": {
-                    "scope": "window",
-                    "type": "string",
-                    "enum": ["off", "messages", "verbose"],
-                    "default": "off",
-                    "description": "Traces the communication between VS Code and the Alloy language server."
+        "keybindings": [
+            {
+                "command": "alloy.executeCommand",
+                "key": "ctrl+shift+a e",
+                "mac": "cmd+shift+a e",
+                "when": "editorLangId == alloy"
+            },
+            {
+                "command": "alloy.executeAll",
+                "key": "ctrl+shift+a a",
+                "mac": "cmd+shift+a a",
+                "when": "editorLangId == alloy"
+            },
+            {
+                "command": "alloy.listCommands",
+                "key": "ctrl+shift+a c",
+                "mac": "cmd+shift+a c",
+                "when": "editorLangId == alloy"
+            },
+            {
+                "command": "alloy.showVisualizer",
+                "key": "ctrl+shift+a v",
+                "mac": "cmd+shift+a v",
+                "when": "editorLangId == alloy"
+            }
+        ],
+        "configuration": [
+            {
+                "title": "Alloy",
+                "properties": {
+                    "alloy.jarPath": {
+                        "type": "string",
+                        "default": "",
+                        "order": 0,
+                        "scope": "machine-overridable",
+                        "markdownDescription": "Path to the Alloy Analyzer jar (`org.alloytools.alloy.dist.jar`, Alloy 6). Leave empty to use the jar downloaded with **Alloy: Download Alloy Analyzer Jar**. The extension does not include Alloy."
+                    },
+                    "alloy.javaPath": {
+                        "type": "string",
+                        "default": "",
+                        "order": 1,
+                        "scope": "machine-overridable",
+                        "markdownDescription": "Java 17+ executable (or a JDK/JRE folder) used to run Alloy. Leave empty to use `JAVA_HOME`, then `java` on the PATH."
+                    },
+                    "alloy.codeLens": {
+                        "type": "boolean",
+                        "default": true,
+                        "order": 2,
+                        "description": "Show Execute/Check code lenses above run and check commands."
+                    },
+                    "alloy.server.maxNumberOfProblems": {
+                        "scope": "resource",
+                        "type": "number",
+                        "default": 100,
+                        "order": 3,
+                        "description": "Controls the maximum number of problems produced by the Alloy server."
+                    },
+                    "alloy.trace.server": {
+                        "scope": "window",
+                        "type": "string",
+                        "enum": ["off", "messages", "verbose"],
+                        "default": "off",
+                        "order": 4,
+                        "description": "Traces the communication between VS Code and the Alloy language server."
+                    }
+                }
+            },
+            {
+                "title": "Analyzer Options",
+                "properties": {
+                    "alloy.analyzer.solver": {
+                        "type": "string",
+                        "default": "sat4j",
+                        "order": 10,
+                        "markdownDescription": "SAT solver id, e.g. `sat4j`, `minisat`, `glucose`, or `minisat.prover` (unsat cores). Which solvers work depends on the Alloy jar and platform: use **Alloy: Select SAT Solver…** to choose among the available ones."
+                    },
+                    "alloy.analyzer.symmetry": {
+                        "type": "number",
+                        "default": 20,
+                        "minimum": 0,
+                        "order": 11,
+                        "markdownDescription": "Symmetry breaking effort. `0` turns it off."
+                    },
+                    "alloy.analyzer.skolemDepth": {
+                        "type": "number",
+                        "enum": [0, 1, 2, 3, 4],
+                        "default": 1,
+                        "order": 12,
+                        "description": "Skolem depth."
+                    },
+                    "alloy.analyzer.recursionDepth": {
+                        "type": "number",
+                        "enum": [-1, 0, 1, 2, 3],
+                        "enumDescriptions": ["Recursion disabled", "0", "1", "2", "3"],
+                        "default": -1,
+                        "order": 13,
+                        "description": "How many times recursive predicates and functions are unrolled."
+                    },
+                    "alloy.analyzer.preventOverflows": {
+                        "type": "boolean",
+                        "default": true,
+                        "order": 14,
+                        "description": "Only find instances in which no arithmetic overflow occurs."
+                    },
+                    "alloy.analyzer.inferPartialInstance": {
+                        "type": "boolean",
+                        "default": true,
+                        "order": 15,
+                        "description": "Infer a partial instance from the facts to speed up solving."
+                    },
+                    "alloy.analyzer.coreMinimization": {
+                        "type": "string",
+                        "enum": ["slow", "medium", "fast"],
+                        "enumDescriptions": ["Slow (guarantees local minimum)", "Medium", "Fast (initial unsat core)"],
+                        "default": "fast",
+                        "order": 16,
+                        "description": "Unsat core minimization (needs a solver with unsat core support)."
+                    },
+                    "alloy.analyzer.coreGranularity": {
+                        "type": "number",
+                        "enum": [0, 1, 2, 3],
+                        "enumDescriptions": [
+                            "Top-level conjuncts only",
+                            "Flatten the formula once at the beginning",
+                            "Flatten the formula at the beginning and after skolemizing",
+                            "In addition to flattening the formula twice, expand the quantifiers"
+                        ],
+                        "default": 0,
+                        "order": 17,
+                        "description": "Unsat core granularity."
+                    },
+                    "alloy.analyzer.decomposeStrategy": {
+                        "type": "string",
+                        "enum": ["batch", "hybrid", "parallel"],
+                        "enumDescriptions": ["Regular amalgamated strategy", "Competitive parallel vs. amalgamated", "Purely parallel decomposition"],
+                        "default": "batch",
+                        "order": 18,
+                        "description": "Decomposition strategy."
+                    },
+                    "alloy.analyzer.decomposeThreads": {
+                        "type": "number",
+                        "default": 4,
+                        "minimum": 1,
+                        "order": 19,
+                        "description": "Number of threads for the hybrid and parallel decomposition strategies."
+                    },
+                    "alloy.analyzer.allowWarnings": {
+                        "type": "boolean",
+                        "default": false,
+                        "order": 20,
+                        "description": "Execute commands even when the model has warnings."
+                    },
+                    "alloy.analyzer.implicitThis": {
+                        "type": "boolean",
+                        "default": false,
+                        "order": 21,
+                        "description": "Enable 'implicit this' name resolution."
+                    },
+                    "alloy.analyzer.maxMemory": {
+                        "type": "number",
+                        "enum": [768, 1024, 1536, 2048, 2560, 3072, 3584, 4096, 8192, 16384],
+                        "default": 2048,
+                        "order": 22,
+                        "description": "Maximum memory for the analyzer, in MB."
+                    },
+                    "alloy.analyzer.maxStack": {
+                        "type": "number",
+                        "enum": [1024, 2048, 4096, 8192, 16384, 32768, 65536],
+                        "default": 8192,
+                        "order": 23,
+                        "description": "Maximum stack size for the analyzer, in KB."
+                    },
+                    "alloy.analyzer.autoVisualize": {
+                        "type": "boolean",
+                        "default": false,
+                        "order": 24,
+                        "markdownDescription": "Show the instance or counterexample as soon as a command finds one. When off (the Alloy Analyzer's default), open it from the **Instance** / **Counterexample** link in the results."
+                    },
+                    "alloy.analyzer.showJavaLog": {
+                        "type": "boolean",
+                        "default": false,
+                        "order": 25,
+                        "description": "Copy Alloy's own Java log output to the Alloy Analyzer output channel (for troubleshooting)."
+                    }
                 }
             }
-        }
+        ]
     },
     "activationEvents": [
         "onLanguage:alloy"
     ],
     "main": "./out/extension/main.cjs",
     "scripts": {
-        "clean": "shx rm -fr *.tsbuildinfo out syntaxes",
+        "clean": "shx rm -fr *.tsbuildinfo out syntaxes bridge/build",
         "vscode:prepublish": "npm run build",
         "build:prepare": "shx mkdir -p ./syntaxes/ && shx cp -f ../language/syntaxes/alloy.tmLanguage.json ./syntaxes/alloy.tmLanguage.json",
-        "build": "npm run build:prepare && tsc -b tsconfig.json && node esbuild.mjs",
+        "build:bridge": "node scripts/build-bridge.mjs",
+        "build": "npm run build:prepare && npm run build:bridge && tsc -b tsconfig.json && tsc -p tsconfig.webview.json && node esbuild.mjs",
         "build:clean": "npm run clean && npm run build",
-        "test": "echo \"Extension build verified\"",
+        "test": "vitest run",
         "watch": "npm run build:prepare && concurrently -n tsc,esbuild -c blue,yellow \"tsc -b tsconfig.json --watch\" \"node esbuild.mjs --watch\""
     },
     "dependencies": {
@@ -92,11 +360,16 @@
         "vscode-languageserver": "~9.0.1"
     },
     "devDependencies": {
-        "@types/vscode": "~1.67.0",
+        "@types/react": "^18.3.12",
+        "@types/react-dom": "^18.3.1",
+        "@types/vscode": "~1.75.0",
         "concurrently": "~8.2.1",
-        "esbuild": "~0.25.5"
+        "esbuild": "~0.25.5",
+        "react": "^18.3.1",
+        "react-dom": "^18.3.1",
+        "vitest": "^4.1.12"
     },
     "vsce": {
-      "dependencies": false
+        "dependencies": false
     }
 }

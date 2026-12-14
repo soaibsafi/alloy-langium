@@ -1,2 +1,14 @@
-.vscode/**
-.vscode-test/**
+**
+!out/extension/main.cjs
+!out/language/main.cjs
+!out/webview/viz.js
+!out/webview/viz.css
+!out/bridge/alloy-bridge.jar
+!syntaxes/**
+!images/**
+!language-configuration.json
+!package.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!ThirdPartyNotices.txt

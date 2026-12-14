@@ -1,0 +1,88 @@
+# Alloy for VS Code
+
+Language support for [Alloy 6](https://alloytools.org/), plus the Alloy Analyzer and Visualizer inside VS Code.
+
+- **Editing**: diagnostics, Alloy's type checker, completion, hover with types, go to definition, references, outline, semantic highlighting, signature help and quick fixes. This works without Java.
+- **Analyzer**: run and check commands from code lenses, the editor toolbar, or the command palette. Results and Alloy's own errors appear in the editor, and unsat cores are highlighted when the solver supports them.
+- **Visualizer**: instances and counterexamples as graphs, with Alloy's layout, themes, Magic Layout and projection. Tree, table and text views. Temporal traces with state navigation.
+- **Exploring**: New solution; for temporal models, New Config, New Trace, New Init and New Fork. An evaluator for expressions in the current instance and state.
+
+## Requirements
+
+- **Java 17 or newer**, found through `alloy.javaPath`, `JAVA_HOME`, or `java` on the PATH.
+- **The Alloy Analyzer jar** (`org.alloytools.alloy.dist.jar`, Alloy 6). The extension does not include Alloy. The first time you execute a command, you are asked to either:
+  - **download** the official Alloy 6.2.0 release from GitHub. The extension stores it in its own storage folder and checks its SHA-256 checksum. Or
+  - **select** a jar you already have. This sets `alloy.jarPath`.
+
+You can do either later with **Alloy: Download Alloy Analyzer Jar** and **Alloy: Select Alloy Analyzer Jar…**.
+
+## Running commands
+
+| | |
+|---|---|
+| Code lens **Execute / Check** above a `run` or `check` | executes that command |
+| ▶ in the editor toolbar, `Ctrl+Shift+A E` | executes the command at or above the cursor |
+| `Ctrl+Shift+A A` | executes all commands |
+| `Ctrl+Shift+A C` | picks a command to execute |
+| `Ctrl+Shift+A V` | shows the latest instance |
+| **Alloy: Show Results** | shows the results pane |
+| ⏹ in the editor toolbar | stops the analysis |
+
+The analysis uses the text in your editors, including unsaved changes.
+
+Results appear in the **Alloy Analyzer** panel, worded as in the Alloy Analyzer's message pane: `Executing "…"`, the solver's statistics, then the outcome. The outcome has links:
+
+- **Instance** / **Counterexample** opens the instance in the visualizer. Instances open only when you click, as in the Alloy Analyzer, unless `alloy.analyzer.autoVisualize` is on.
+- **Predicate** / **Assertion** goes to the command in the source.
+- **Core** highlights the unsat core in the editor.
+- **Warning #n** and errors go to their location.
+
+The **Alloy Analyzer** output channel keeps a plain-text log.
+
+## Options
+
+The Analyzer's options are under **Settings › Extensions › Alloy › Analyzer Options** (`alloy.analyzer.*`):
+
+- SAT solver
+- symmetry breaking
+- skolem depth
+- recursion depth
+- overflow prevention
+- partial instance inference
+- unsat core minimization and granularity
+- decomposition strategy
+- allowing warnings
+- implicit `this`
+- memory and stack size
+
+**Alloy: Select SAT Solver…** lists the solvers your Alloy jar provides on your platform. With the official 6.2.0 jar:
+
+- `sat4j` works everywhere.
+- `minisat` and `glucose` are included for Windows, Linux and macOS.
+- `minisat.prover`, the solver needed for unsat cores, is included for Linux and macOS only.
+
+## The visualizer
+
+Open it from an **Instance** or **Counterexample** link. **‹ Results** goes back.
+
+- **Graph**: Alloy's visualizer, ported to the web. Drag nodes, pan, and zoom. Right-click for quick theme options and SVG/PNG export. **Theme** opens the theme editor, which can load and save `.thm` files.
+- **Tree / Table / Text**: other views of the same instance.
+- **Next**, **New Config / New Trace / New Init / New Fork**: ask the solver for another instance. Only the most recent result can be explored, as in the Alloy Analyzer.
+- **Evaluator**: evaluates expressions and formulas in the instance, in the current state for temporal models. Atoms such as `Node$0` can be named directly.
+
+Themes are remembered per model.
+
+## Settings
+
+| Setting | |
+|---|---|
+| `alloy.jarPath` | Alloy jar to use; empty means the downloaded one |
+| `alloy.javaPath` | Java executable or JDK folder |
+| `alloy.codeLens` | show Execute/Check code lenses |
+| `alloy.analyzer.*` | Analyzer options (see above) |
+| `alloy.analyzer.autoVisualize` | show an instance as soon as it is found (off by default, as in Alloy) |
+| `alloy.analyzer.showJavaLog` | copy Alloy's Java log to the output channel |
+
+## License
+
+MIT. The visualizer is a TypeScript port of Alloy's `alloy4viz` and `alloy4graph`; see `ThirdPartyNotices.txt`. Alloy itself is not included.
