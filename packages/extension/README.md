@@ -60,6 +60,9 @@ The Analyzer's options are under **Settings › Extensions › Alloy › Analyze
 - `sat4j` works everywhere.
 - `minisat` and `glucose` are included for Windows, Linux and macOS.
 - `minisat.prover`, the solver needed for unsat cores, is included for Linux and macOS only.
+- `CNF`, `KK` and `electrod.elo` don't solve: they write the problem to a file (CNF for an external SAT solver, Kodkod or Electrod input). The results show a link to that file.
+
+As in the Alloy Analyzer, *infer partial instance* is off by default.
 
 ## The visualizer
 

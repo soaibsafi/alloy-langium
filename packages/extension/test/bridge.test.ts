@@ -3,6 +3,7 @@
  * has been built and an Alloy jar is found ($ALLOY_JAR or packages/lib/).
  */
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -79,6 +80,43 @@ describe.skipIf(!enabled)('Alloy bridge', () => {
         expect(trace.traceLength).toBeGreaterThan(0);
         const fork = await bridge.enumerate(trace.solutionId, 'fork', 0);
         expect(['solved', 'exhausted']).toContain(fork.status);
+    }, 60_000);
+
+    it('reports the file written by transformer solvers instead of an unsatisfiable result', async () => {
+        const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'alloy-bridge-test-'));
+        try {
+            for (const [solver, index] of [['CNF', 0], ['electrod.elo', 2]] as const) {
+                // Electrod cannot prevent integer overflows, so turn that off as a user would.
+                const options = { ...DEFAULT_OPTIONS, solver, noOverflow: solver !== 'electrod.elo' };
+                const result = await bridge.execute({ file: model, files: {}, index, options, tempDirectory });
+                expect(result.status, solver).toBe('transformed');
+                if (result.status === 'transformed') expect(fs.existsSync(result.output), result.output).toBe(true);
+            }
+        } finally {
+            fs.rmSync(tempDirectory, { recursive: true, force: true });
+        }
+    }, 60_000);
+
+    it('tells whether a trace has static parts (New Config)', async () => {
+        const trace = await execute(2) as SolvedResult;
+        expect(trace.hasConfigs).toBe(true);
+    }, 60_000);
+
+    it('evaluates only names of the current solution', async () => {
+        const first = await execute(0) as SolvedResult;
+        expect((await bridge.eval(first.solutionId, '   ', 0)).value).toBe('');
+        const error = await bridge.eval(first.solutionId, 'Node$99', 0).catch(e => e);
+        expect(error).toBeInstanceOf(BridgeError);
+        expect(error.message).toMatch(/cannot be found/);
+    }, 60_000);
+
+    it('writes functions of imported modules into the visualizer XML', async () => {
+        const file = path.join(root, 'test', 'fixtures', 'imports.als');
+        const result = await bridge.execute({ file, files: {}, index: 0, options: DEFAULT_OPTIONS }) as SolvedResult;
+        expect(result.satisfiable).toBe(true);
+        // Parameterless functions become skolems; the imported module's needs getAllReachableUserDefinedFunc.
+        expect(result.xml).toContain('label="$this/unlinked"');
+        expect(result.xml).toContain('label="$helpers/linked"');
     }, 60_000);
 
     it('analyzes unsaved text and reports errors with positions', async () => {

@@ -39,6 +39,19 @@ describe('scanCommands', () => {
         expect(scanCommands(text).map(c => [c.name, c.line])).toEqual([['running', 3]]);
     });
 
+    it('treats " after an identifier as part of the name, not a string', () => {
+        // From examples/tutorial/farmer.als: primes written with " must not hide later commands.
+        const text = [
+            'pred crossRiver [from, from", to, to": set Object] {',
+            '  from" = from - Farmer',
+            '}',
+            'run solvePuzzle for 8 State expect 1',
+            'check BelowToo" for 3'
+        ].join('\n');
+        expect(scanCommands(text).map(c => [c.name, c.line])).toEqual([['solvePuzzle', 3], ['BelowToo"', 4]]);
+        expect(blankCommentsAndStrings('x = "a (" + y"')).toBe(`x = ${' '.repeat(5)} + y"`);
+    });
+
     it('handles "run for N" without a target and qualified names', () => {
         expect(scanCommands('run for 3\ncheck m/a for 2').map(c => c.name)).toEqual(['', 'm/a']);
     });

@@ -55,6 +55,7 @@ export interface SolvedResult {
     durationMs: number
     traceLength?: number
     loopState?: number
+    hasConfigs?: boolean
     xml?: string
     text?: string
     core?: { primary: Pos[], secondary: Pos[] }
@@ -62,8 +63,18 @@ export interface SolvedResult {
     warnings?: BridgeWarning[]
 }
 
+/** A transformer solver (CNF, KK, electrod.elo) wrote a file instead of solving. */
+export interface TransformedResult {
+    status: 'transformed'
+    output: string
+    command: BridgeCommand
+    durationMs: number
+    warnings?: BridgeWarning[]
+}
+
 export type ExecuteResult =
     | SolvedResult
+    | TransformedResult
     | { status: 'warnings', warnings: BridgeWarning[] };
 
 export type EnumerateResult =
@@ -163,7 +174,7 @@ export class Bridge {
         return this.request('commands', { file, files, options }) as Promise<{ commands: BridgeCommand[] }>;
     }
 
-    execute(params: { file: string, files: Record<string, string>, line?: number, index?: number, options: object }): Promise<ExecuteResult> {
+    execute(params: { file: string, files: Record<string, string>, line?: number, index?: number, options: object, tempDirectory?: string }): Promise<ExecuteResult> {
         return this.request('execute', params) as Promise<ExecuteResult>;
     }
 

@@ -28,6 +28,10 @@ export interface SolutionPayload {
     /** This is the newest solution, so it can still be enumerated and evaluated. */
     current: boolean
     fileName: string
+    /** The trace has static parts, so "New Config" can find something new (Alloy's hasConfigs). */
+    hasConfigs: boolean
+    /** How this solution was found from the previous one; absent for a command's first solution. */
+    enumeratedBy?: EnumerateMode
 }
 
 /**
@@ -46,7 +50,7 @@ export interface RunRecord {
     commandPos?: SourcePos
     /** Progress lines from the solver (options, variables and clauses, minimization). */
     lines: string[]
-    status: 'running' | 'sat' | 'unsat' | 'error' | 'warnings' | 'stopped'
+    status: 'running' | 'sat' | 'unsat' | 'transformed' | 'error' | 'warnings' | 'stopped'
     /** The run/check label, e.g. the predicate or assertion name. */
     label?: string
     /** From the command's "expect": 1 satisfiable, 0 unsatisfiable, -1 none. */
@@ -58,6 +62,8 @@ export interface RunRecord {
     coreSize?: number
     /** Why there is no core, when the command is unsatisfiable. */
     noCoreReason?: string
+    /** The file a transformer solver (CNF, KK, electrod.elo) wrote. */
+    outputPath?: string
     error?: { message: string, kind: string, pos?: SourcePos }
     warnings?: { message: string, pos?: SourcePos }[]
 }
@@ -67,7 +73,7 @@ export type ToWebview =
     | { type: 'solution', solution: SolutionPayload }
     | { type: 'showResults' }
     | { type: 'busy', busy: boolean, label?: string }
-    | { type: 'exhausted' }
+    | { type: 'exhausted', mode: EnumerateMode }
     | { type: 'evalResult', requestId: number, value?: string, error?: string }
     | { type: 'confirmResult', requestId: number, ok: boolean }
     | { type: 'themes', themes: Record<string, unknown> };
@@ -77,6 +83,7 @@ export type FromWebview =
     | { type: 'showInstance', entryId: number }
     | { type: 'showCore', entryId: number }
     | { type: 'goto', pos: SourcePos }
+    | { type: 'openFile', path: string }
     | { type: 'stop' }
     | { type: 'clearResults' }
     | { type: 'openSetting', id: string }

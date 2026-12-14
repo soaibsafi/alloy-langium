@@ -39,7 +39,9 @@ export function blankCommentsAndStrings(text: string): string {
             const stop = end < 0 ? text.length : end + 2;
             blank(i, stop);
             i = stop;
-        } else if (c === '"') {
+        } else if (c === '"' && !(i > 0 && /[A-Za-z0-9_'"]/.test(text[i - 1]))) {
+            // In Alloy, " is also an identifier character (as in from" or s"): only a
+            // quote that does not follow an identifier starts a string literal.
             let k = i + 1;
             while (k < text.length && text[k] !== '"' && text[k] !== '\n') {
                 k += text[k] === '\\' ? 2 : 1;

@@ -96,7 +96,9 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
                 instanceNumber: entry.instanceNumber,
                 incremental: r.incremental,
                 current: this.analyzer.isCurrent(entry),
-                fileName: path.basename(entry.file)
+                fileName: path.basename(entry.file),
+                hasConfigs: r.hasConfigs !== false,
+                enumeratedBy: entry.enumeratedBy
             }
         };
     }
@@ -162,6 +164,9 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
             case 'goto':
                 await this.analyzer.revealPos(m.pos);
                 break;
+            case 'openFile':
+                await this.analyzer.openOutput(m.path);
+                break;
             case 'stop':
                 if (this.analyzer.isRunning) this.analyzer.stop();
                 break;
@@ -211,7 +216,7 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
         if (!entry) return;
         const next = await this.analyzer.enumerate(entry, mode, state);
         if (next === 'exhausted') {
-            this.post({ type: 'exhausted' });
+            this.post({ type: 'exhausted', mode });
         } else if (next) {
             this.show(next, false);
         }

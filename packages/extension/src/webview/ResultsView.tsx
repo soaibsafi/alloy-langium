@@ -83,6 +83,13 @@ const Run: React.FC<{ run: RunRecord, shownEntryId?: number }> = ({ run, shownEn
             </div>
         )}
         {(run.status === 'sat' || run.status === 'unsat') && <Outcome run={run} shownEntryId={shownEntryId} />}
+        {run.status === 'transformed' && run.outputPath && (
+            <div className='alloy-outcome'>
+                {'File written to '}
+                <Link onClick={() => post({ type: 'openFile', path: run.outputPath! })} title='Open the file'>{run.outputPath}</Link>
+                {run.durationMs !== undefined ? `. ${run.durationMs}ms.` : '.'}
+            </div>
+        )}
         {run.status === 'stopped' && <div className='alloy-outcome alloy-muted'>Stopped.</div>}
         {run.status === 'error' && run.error && (
             <div className='alloy-error'>
@@ -107,6 +114,7 @@ function errorTitle(kind: string): string {
         case 'syntax': return 'Syntax error';
         case 'type': return 'Type error';
         case 'bridge': return 'The analyzer stopped';
+        case 'memory': return 'Fatal error';
         default: return 'Error';
     }
 }
@@ -118,7 +126,9 @@ const Summary: React.FC<{ runs: RunRecord[], shownEntryId?: number }> = ({ runs,
         {runs.map((r, i) => (
             <div key={r.id} className='alloy-summary-line'>
                 <span className='alloy-muted'>#{i + 1}: </span>
-                {r.status === 'sat' || r.status === 'unsat' ? <Outcome run={r} shownEntryId={shownEntryId} compact /> : <span className='alloy-muted'>{r.status === 'error' ? 'error' : r.status}</span>}
+                {r.status === 'sat' || r.status === 'unsat'
+                    ? <Outcome run={r} shownEntryId={shownEntryId} compact />
+                    : <span className='alloy-muted'>{{ error: 'error', transformed: 'file written', stopped: 'stopped', warnings: 'warnings', running: 'running' }[r.status]}</span>}
             </div>
         ))}
     </div>

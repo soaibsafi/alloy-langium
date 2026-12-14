@@ -17,6 +17,8 @@ import './app.css';
 
 type View = 'graph' | 'tree' | 'table' | 'text';
 
+const MODE_LABELS: Record<EnumerateMode, string> = { next: 'Next', config: 'New Config', trace: 'New Trace', init: 'New Init', fork: 'New Fork' };
+
 interface EvalLine {
     expr: string
     value?: string
@@ -29,11 +31,12 @@ const App: React.FC = () => {
     const [runs, setRuns] = useState<RunRecord[]>([]);
     const [mode, setMode] = useState<'results' | 'instance'>('results');
     const [busy, setBusy] = useState<string | null>(null);
-    const [exhausted, setExhausted] = useState(false);
+    /** Modes that found no more instances for the current solution. */
+    const [exhausted, setExhausted] = useState<ReadonlySet<EnumerateMode>>(new Set());
     const [view, setView] = useState<View>(() => getPref<View>('view', 'graph'));
     const [position, setPosition] = useState(0);
     const [showEval, setShowEval] = useState(() => getPref('evaluator', false));
-    const keepPosition = useRef(false);
+    const seenEntries = useRef(new Set<number>());
 
     useEffect(() => {
         const listener = (event: MessageEvent<ToWebview>) => {
@@ -46,18 +49,25 @@ const App: React.FC = () => {
                 case 'showResults':
                     setMode('results');
                     break;
-                case 'solution':
+                case 'solution': {
+                    // Like the Analyzer, a new fork stays at the current state; anything else starts at state 0.
+                    const isNewFork = m.solution.enumeratedBy === 'fork' && !seenEntries.current.has(m.solution.entryId);
+                    seenEntries.current.add(m.solution.entryId);
                     setSolution(m.solution);
                     setMode('instance');
-                    setExhausted(false);
-                    if (!keepPosition.current) setPosition(0);
-                    keepPosition.current = false;
+                    setExhausted(new Set());
+                    if (!isNewFork) setPosition(0);
                     break;
+                }
                 case 'busy':
                     setBusy(m.busy ? (m.label ?? 'Working…') : null);
                     break;
                 case 'exhausted':
-                    setExhausted(true);
+                    // Alloy caches the result of "next" and "new config": once that is exhausted,
+                    // every mode is. Other modes only exhaust themselves.
+                    setExhausted((prev) => m.mode === 'next' || m.mode === 'config'
+                        ? new Set<EnumerateMode>(['next', 'config', 'trace', 'init', 'fork'])
+                        : new Set([...prev, m.mode]));
                     break;
             }
         };
@@ -115,16 +125,26 @@ const App: React.FC = () => {
             ? 'The selected solver cannot enumerate solutions.'
             : busy ? 'The analyzer is busy.' : undefined;
 
-    const enumerate = (mode: EnumerateMode) => {
-        keepPosition.current = mode === 'fork';
-        post({ type: 'enumerate', mode, state });
+    const enumerate = (mode: EnumerateMode) => post({ type: 'enumerate', mode, state });
+
+    // The Analyzer's rules: no new configuration without static relations, and no new trace
+    // after a fork or new initial state (it would not be guaranteed to be different).
+    const afterFork = solution.enumeratedBy === 'fork' || solution.enumeratedBy === 'init';
+    const modeBlocked = (mode: EnumerateMode): string | undefined => {
+        if (exhausted.has(mode)) return 'There are no more satisfying instances.';
+        if (mode === 'config' && !solution.hasConfigs) return 'The model has no static relations, so there is no other configuration.';
+        if (mode === 'trace' && afterFork) return 'After New Fork or New Init, a new trace is not guaranteed to be different. Use New Config, or execute the command again.';
+        return undefined;
     };
 
-    const enumButton = (mode: EnumerateMode, label: string, title: string) => (
-        <button disabled={!canEnumerate || exhausted} title={disabledReason ?? (exhausted ? 'There are no more satisfying instances.' : title)} onClick={() => enumerate(mode)}>
-            {label}
-        </button>
-    );
+    const enumButton = (mode: EnumerateMode, label: string, title: string) => {
+        const blocked = disabledReason ?? modeBlocked(mode);
+        return (
+            <button disabled={!canEnumerate || !!blocked} title={blocked ?? title} onClick={() => enumerate(mode)}>
+                {label}
+            </button>
+        );
+    };
 
     return (
         <div className='alloy-app'>
@@ -136,7 +156,7 @@ const App: React.FC = () => {
                         {solution.commandText}
                     </a>
                     {solution.instanceNumber > 1 && <span className='alloy-muted'> · solution {solution.instanceNumber}</span>}
-                    {isTemporal && trace && <span className='alloy-muted'> · state {state} of {trace.traceLength} (loop to {trace.loopState})</span>}
+                    {isTemporal && trace && <span className='alloy-muted'> · state {state} · trace of {trace.traceLength} state{trace.traceLength === 1 ? '' : 's'}, looping back to state {trace.loopState}</span>}
                 </div>
                 <div className='alloy-tabs' role='tablist'>
                     {(['graph', 'tree', 'table', 'text'] as View[]).map((v) => (
@@ -168,7 +188,12 @@ const App: React.FC = () => {
             {!solution.current && (
                 <div className='alloy-banner'>This is an earlier result. New solutions and the evaluator need the most recent one: execute the command again.</div>
             )}
-            {exhausted && <div className='alloy-banner'>There are no more satisfying instances. Due to symmetry breaking, some equivalent solutions may have been omitted.</div>}
+            {exhausted.size > 0 && (
+                <div className='alloy-banner'>
+                    There are no more satisfying instances{exhausted.size < 5 ? ` for ${[...exhausted].map((m) => MODE_LABELS[m]).join(', ')}` : ''}.
+                    Note: due to symmetry breaking and other optimizations, some equivalent solutions may have been omitted.
+                </div>
+            )}
             <div className='alloy-body'>
                 {parsed?.error ? (
                     <div className='alloy-empty'>Cannot read this instance: {parsed.error}</div>

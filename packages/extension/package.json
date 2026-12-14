@@ -258,7 +258,7 @@
                     },
                     "alloy.analyzer.inferPartialInstance": {
                         "type": "boolean",
-                        "default": true,
+                        "default": false,
                         "order": 15,
                         "description": "Infer a partial instance from the facts to speed up solving."
                     },

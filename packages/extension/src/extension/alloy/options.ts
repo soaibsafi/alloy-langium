@@ -26,7 +26,7 @@ export const DEFAULT_OPTIONS: AnalyzerOptions = {
     skolemDepth: 1,
     unrolls: -1,
     noOverflow: true,
-    inferPartialInstance: true,
+    inferPartialInstance: false,
     coreMinimization: 2,
     coreGranularity: 0,
     decompose: 0,

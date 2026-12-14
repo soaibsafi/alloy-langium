@@ -68,6 +68,12 @@ public final class AlloyBridge {
         // Keep stdout for the protocol: anything Alloy prints goes to stderr.
         PrintStream protocol = new PrintStream(new FileOutputStream(FileDescriptor.out), true, "UTF-8");
         System.setOut(System.err);
+        // Like Alloy's launcher: make the CNF and KK output "solvers" available.
+        try {
+            A4Solution.addTransformers(SATFactory.extensions);
+        } catch (LinkageError e) {
+            // older Alloy jars
+        }
         AlloyBridge bridge = new AlloyBridge(protocol);
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         String line;
@@ -113,9 +119,27 @@ public final class AlloyBridge {
                     throw new IllegalArgumentException("Unknown method: " + method);
             }
             respond(id, result);
-        } catch (Err e) {
-            respondError(id, e.msg, e.pos, kindOf(e));
         } catch (Throwable e) {
+            // Out of memory or stack, wherever it surfaced: give the Analyzer's advice.
+            for (Throwable t = e; t != null; t = t.getCause()) {
+                if (t instanceof OutOfMemoryError) {
+                    respondError(id, "The solver ran out of memory! Try simplifying your model or reducing the scope, or increase the maximum memory (alloy.analyzer.maxMemory).", null, "memory");
+                    return true;
+                }
+                if (t instanceof StackOverflowError) {
+                    respondError(id, "The solver ran out of stack space! Try simplifying your model or reducing the scope, or increase the maximum stack (alloy.analyzer.maxStack).", null, "memory");
+                    return true;
+                }
+                if (t.getClass().getSimpleName().equals("HigherOrderDeclException")) {
+                    respondError(id, "Analysis cannot be performed since it requires higher-order quantification that could not be skolemized.", null, "type");
+                    return true;
+                }
+            }
+            if (e instanceof Err) {
+                Err err = (Err) e;
+                respondError(id, err.msg, err.pos, kindOf(err));
+                return true;
+            }
             String message = e.getMessage() == null ? e.toString() : e.getMessage();
             respondError(id, message, null, e instanceof IllegalArgumentException || e instanceof IllegalStateException ? "request" : "fatal");
             e.printStackTrace(System.err);
@@ -195,6 +219,11 @@ public final class AlloyBridge {
         Command cmd = pickCommand(all, params);
 
         A4Options options = options(optionParams, Json.str(params, "file", ""));
+        String tempDirectory = Json.str(params, "tempDirectory", null);
+        if (tempDirectory != null) {
+            new java.io.File(tempDirectory).mkdirs();
+            options.tempDirectory = tempDirectory;
+        }
         log("Executing \"" + cmd + "\"");
 
         // Release the previous solver before starting a new one.
@@ -206,6 +235,17 @@ public final class AlloyBridge {
         long start = System.nanoTime();
         A4Solution sol = TranslateAlloyToKodkod.execute_command(rep, module.getAllReachableSigs(), cmd, options);
         long elapsed = (System.nanoTime() - start) / 1_000_000;
+
+        // Transformer "solvers" (CNF, KK, electrod.elo) write a file instead of solving.
+        if (rep.output != null) {
+            Map<String,Object> result = new LinkedHashMap<>();
+            result.put("status", "transformed");
+            result.put("output", rep.output);
+            result.put("command", describeCommand(cmd));
+            result.put("durationMs", elapsed);
+            result.put("warnings", warnings);
+            return result;
+        }
 
         world = module;
         command = cmd;
@@ -273,14 +313,20 @@ public final class AlloyBridge {
             throw new IllegalStateException("There is no instance to evaluate against.");
         String text = Json.str(params, "expr", "").trim();
         int state = (int) Json.num(params, "state", 0);
-        // As in the Analyzer's evaluator, atoms and skolems can be named directly.
+        Map<String,Object> result = new LinkedHashMap<>();
+        if (text.isEmpty()) {
+            result.put("value", "");
+            return result;
+        }
+        // As in the Analyzer's evaluator, atoms and skolems can be named directly:
+        // only those of this solution, so names from earlier solutions are unknown.
+        world.clearGlobals();
         for (ExprVar a : sol.getAllAtoms())
             world.addGlobal(a.label, a);
         for (ExprVar a : sol.getAllSkolems())
             world.addGlobal(a.label, a);
         Expr expr = CompUtil.parseOneExpression_fromString(world, text);
         Object value = sol.eval(expr, Math.max(0, Math.min(state, sol.getTraceLength() - 1)));
-        Map<String,Object> result = new LinkedHashMap<>();
         result.put("value", String.valueOf(value));
         return result;
     }
@@ -356,9 +402,10 @@ public final class AlloyBridge {
         if (sol.satisfiable()) {
             result.put("traceLength", sol.getTraceLength());
             result.put("loopState", sol.getLoopState());
+            result.put("hasConfigs", hasConfigs(sol));
             StringWriter sw = new StringWriter();
             PrintWriter pw = new PrintWriter(sw);
-            sol.writeXML(pw, world.getAllFunc(), Collections.<String,String> emptyMap());
+            sol.writeXML(pw, world.getAllReachableUserDefinedFunc(), Collections.<String,String> emptyMap());
             pw.flush();
             result.put("xml", sw.toString());
             result.put("text", sol.toString());
@@ -378,6 +425,15 @@ public final class AlloyBridge {
             result.put("coreAvailable", options != null && options.solver.prover());
         }
         return result;
+    }
+
+    /** Whether a trace has static parts, so that "New Config" can give something new. */
+    private static boolean hasConfigs(A4Solution sol) {
+        try {
+            return sol.hasConfigs();
+        } catch (LinkageError e) {
+            return true; // older Alloy jars
+        }
     }
 
     private static Map<String,Object> describeCommand(Command c) {
@@ -423,7 +479,9 @@ public final class AlloyBridge {
         opt.decompose_mode = (int) Json.num(o, "decompose", opt.decompose_mode);
         opt.decompose_threads = (int) Json.num(o, "decomposeThreads", opt.decompose_threads);
         opt.recordKodkod = Json.bool(o, "recordKodkod", false);
-        opt.originalFilename = file == null ? "" : Util.canon(file);
+        // Forward slashes: Alloy names electrod's temporary files from the part after the last '/'
+        // (A4Solution), so a Windows path with backslashes makes an invalid file name.
+        opt.originalFilename = file == null ? "" : Util.canon(file).replace('\\', '/');
         return opt;
     }
 
@@ -464,9 +522,17 @@ public final class AlloyBridge {
     private final class Reporter extends A4Reporter {
 
         private final List<Object> warnings;
+        /** The file written by a transformer solver (CNF, KK, electrod.elo), if any. */
+        String                     output;
 
         Reporter(List<Object> warnings) {
             this.warnings = warnings;
+        }
+
+        @Override
+        public void resultCNF(String filename) {
+            output = filename;
+            log("   File written to " + filename);
         }
 
         @Override
