@@ -22,20 +22,22 @@ export class AlloyDocumentSymbolProvider implements DocumentSymbolProvider {
         const module = document.parseResult.value as AlloyModule;
         const symbols: DocumentSymbol[] = [];
         if (isModuleDecl(module)) {
-            module.params.forEach(p => this.push(symbols, p, p.name, p, 'module parameter'));
+            module.params.forEach(p => p && this.push(symbols, p, p.name, p, 'module parameter'));
         }
-        for (const p of module.paragraph) {
+        for (const p of module.paragraph ?? []) {
+            if (!p) continue;
             if (isSigDecl(p)) {
                 const fields: DocumentSymbol[] = [];
-                for (const field of p.fields) {
-                    field?.decl.names.forEach(n => this.push(fields, n, n.name, field, textOf(field.decl.expr)));
+                for (const field of p.fields ?? []) {
+                    const decl = field?.decl;
+                    decl?.names?.forEach(n => n && this.push(fields, n, n.name, field, textOf(decl.expr) || undefined));
                 }
                 const ext = p.sigExt ? textOf(p.sigExt) : undefined;
                 this.push(symbols, p, p.name, p, ext, fields);
-                p.additionalSigs.forEach(s => this.push(symbols, s, s.name, s, ext));
+                p.additionalSigs?.forEach(s => s && this.push(symbols, s, s.name, s, ext));
             } else if (isEnumDecl(p)) {
                 const values: DocumentSymbol[] = [];
-                p.values.forEach(v => this.push(values, v, v.name, v));
+                p.values?.forEach(v => v && this.push(values, v, v.name, v));
                 this.push(symbols, p, p.name, p, 'enum', values);
             } else if (isPredDecl(p) || isFunDecl(p)) {
                 this.push(symbols, p, p.name, p, callableSignature(p).replace(/^\w+ /, ''));
@@ -52,8 +54,8 @@ export class AlloyDocumentSymbolProvider implements DocumentSymbolProvider {
         return symbols;
     }
 
-    protected push(into: DocumentSymbol[], node: AstNode, name: string | undefined, rangeNode: AstNode, detail?: string, children?: DocumentSymbol[]): void {
-        const cst = rangeNode.$cstNode;
+    protected push(into: DocumentSymbol[], node: AstNode, name: string | undefined, rangeNode: AstNode | undefined, detail?: string, children?: DocumentSymbol[]): void {
+        const cst = rangeNode?.$cstNode;
         if (!cst || !name) return;
         const selection = GrammarUtils.findNodeForProperty(node.$cstNode, 'name')?.range ?? cst.range;
         into.push({ name, detail, kind: this.nodeKindProvider.getSymbolKind(node), range: cst.range, selectionRange: selection, children });

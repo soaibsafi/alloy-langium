@@ -886,8 +886,9 @@ function union(types: AlloyType[]): AlloyType {
 }
 
 /** Source text of an expression with whitespace collapsed (used in messages). */
-export function textOf(node: AstNode): string {
-    return node.$cstNode?.text.replace(/\s+/g, ' ').trim() ?? '';
+/** The source text of a node, on one line; '' for a node the parser has not built yet (while typing). */
+export function textOf(node: AstNode | undefined): string {
+    return node?.$cstNode?.text.replace(/\s+/g, ' ').trim() ?? '';
 }
 
 /** True for declarations whose type the checker can describe. */
