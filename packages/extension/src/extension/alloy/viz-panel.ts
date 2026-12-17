@@ -17,6 +17,8 @@ const MAX_THEMES = 100;
 export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
     private panel: vscode.WebviewPanel | undefined;
     private entry: ResultEntry | undefined;
+    /** The instance shown last, for the metamodel's way back to it. */
+    private instance: ResultEntry | undefined;
     private ready = false;
     private queue: ToWebview[] = [];
 
@@ -50,7 +52,7 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
 
     /** Shows the latest instance or counterexample, or tells the user there is none. */
     showLatest(): void {
-        const latest = [...this.analyzer.results].reverse().find(e => e.result.satisfiable);
+        const latest = [...this.analyzer.results].reverse().find(e => e.result.satisfiable && !e.isMetamodel);
         if (!latest) {
             void vscode.window.showInformationMessage('There is no Alloy instance to show yet. Execute a run or check command first.');
             return;
@@ -60,6 +62,7 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
 
     private show(entry: ResultEntry, reveal: boolean): void {
         this.entry = entry;
+        if (!entry.isMetamodel) this.instance = entry;
         const panel = this.ensurePanel(reveal);
         if (reveal) panel.reveal(panel.viewColumn ?? vscode.ViewColumn.Beside, true);
         this.post(this.solutionMessage(entry));
@@ -86,7 +89,9 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
                 enumeratedBy: entry.enumeratedBy,
                 previousEntryId: this.analyzer.previousOf(entry)?.id,
                 nextEntryId: this.analyzer.nextOf(entry)?.id,
-                isMetamodel: entry.isMetamodel
+                isMetamodel: entry.isMetamodel,
+                instanceEntryId: entry.isMetamodel ? this.instance?.id : undefined,
+                instanceIsCheck: entry.isMetamodel ? this.instance?.result.command.check : undefined
             }
         };
     }
@@ -145,6 +150,9 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
                 else void vscode.window.showWarningMessage('This result is no longer available. Execute the command again.');
                 break;
             }
+            case 'showMetamodel':
+                if (this.entry) await this.analyzer.showMetamodelOf(this.entry);
+                break;
             case 'showOutput':
                 this.analyzer.showOutput();
                 break;

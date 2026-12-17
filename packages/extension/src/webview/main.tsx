@@ -237,6 +237,14 @@ const App: React.FC = () => {
                     >
                         Evaluator
                     </button>
+                    <button disabled={!!busy} onClick={() => post({ type: 'showMetamodel' })} title={busy ? 'The analyzer is busy.' : "Show the model's sigs and fields (the metamodel)"}>
+                        Metamodel
+                    </button>
+                </div>}
+                {isMeta && solution.instanceEntryId !== undefined && <div className='alloy-actions'>
+                    <button onClick={() => showEntry(solution.instanceEntryId!)} title='Back to the instance shown before the metamodel'>
+                        ‹ {solution.instanceIsCheck ? 'Counterexample' : 'Instance'}
+                    </button>
                 </div>}
             </div>
             {!solution.current && !isMeta && (

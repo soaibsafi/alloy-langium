@@ -74,7 +74,7 @@ It opens when a command finds an instance; **Alloy: Show Latest Instance** opens
 - **Previous** goes back to the solutions found before, without solving again; **Next** then goes forward through them. Shortcuts while the panel has focus: `Ctrl+N`, `Ctrl+Shift+C` (Alloy's Ctrl+C would break copying), `Ctrl+T`, `Ctrl+I`, `Ctrl+F`.
 - **Save XML…** saves the instance as Alloy XML, which the Alloy Analyzer's visualizer can open.
 - **Evaluator**: evaluates expressions and formulas in the instance, in the current state for temporal models. Atoms such as `Node$0` can be named directly. Sets and relations are shown as tables.
-- **Metamodel**: Show Metamodel draws one node per sig with `extends` / `in` edges and the fields between sigs.
+- **Metamodel**: the **Metamodel** button (or **Alloy: Show Metamodel**) draws one node per sig with `extends` / `in` edges and the fields between sigs. **‹ Instance** goes back to the instance, which can still be explored.
 
 Themes are remembered per model.
 

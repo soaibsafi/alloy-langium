@@ -31,6 +31,10 @@ export interface SolutionPayload {
     nextEntryId?: number
     /** The metamodel (sigs and fields) rather than an instance. */
     isMetamodel?: boolean
+    /** For the metamodel: the instance shown before it, to go back to (with showInstance). */
+    instanceEntryId?: number
+    /** For the metamodel: that instance is a counterexample. */
+    instanceIsCheck?: boolean
 }
 
 export type ToWebview =
@@ -52,6 +56,8 @@ export type FromWebview =
     | { type: 'showInstance', entryId: number }
     /** Shows the output channel, where the results of executed commands are. */
     | { type: 'showOutput' }
+    /** Shows the metamodel of the model of the shown instance. */
+    | { type: 'showMetamodel' }
     | { type: 'enumerate', mode: EnumerateMode, state: number }
     | { type: 'eval', requestId: number, expr: string, state: number }
     | { type: 'confirm', requestId: number, message: string }

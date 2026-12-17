@@ -28,6 +28,8 @@ export const CONFIG = 'alloy';
 export interface ResultEntry {
     id: number
     file: string
+    /** The model's document (its URI), also for untitled models, whose `file` is a temporary copy. */
+    source: string
     /** The bridge solution id; only the newest solution can be enumerated or evaluated. */
     solutionId: number
     result: SolvedResult
@@ -423,6 +425,18 @@ export class Analyzer implements vscode.Disposable {
         await this.runCommands(document, [command]);
     }
 
+    /** The metamodel of the model an instance came from (the visualizer's Metamodel button). */
+    async showMetamodelOf(entry: ResultEntry): Promise<void> {
+        const uri = vscode.Uri.parse(entry.source);
+        let document = vscode.workspace.textDocuments.find(d => d.uri.toString() === entry.source);
+        if (!document && uri.scheme === 'file') document = await vscode.workspace.openTextDocument(uri);
+        if (!document) {
+            void vscode.window.showWarningMessage('The model of this instance is no longer open.');
+            return;
+        }
+        await this.showMetamodel(document);
+    }
+
     /** "Show Metamodel": the model's sigs and fields as a graph. */
     async showMetamodel(document: vscode.TextDocument): Promise<void> {
         if (this.running) {
@@ -443,10 +457,11 @@ export class Analyzer implements vscode.Disposable {
                 command: { label: 'metamodel', check: false, text: 'Metamodel', expects: -1, pos: null }
             };
             const entry: ResultEntry = {
-                id: this.nextEntryId++, file, solutionId: -1, result, instanceNumber: 1, finishedAt: new Date(),
+                id: this.nextEntryId++, file, source: document.uri.toString(), solutionId: -1, result, instanceNumber: 1, finishedAt: new Date(),
                 generation: this.generation, isMetamodel: true
             };
             this.entries.push(entry);
+            if (this.entries.length > MAX_RESULTS) this.entries.splice(0, this.entries.length - MAX_RESULTS);
             this.listener?.onAutoVisualize(entry);
         } catch (error) {
             this.reportError(document, error, { status: 'running' });
@@ -561,7 +576,7 @@ export class Analyzer implements vscode.Disposable {
                 this.log.appendLine(`   File written to ${result.output}. ${result.durationMs}ms.`);
                 return undefined;
             }
-            const entry = this.addEntry(file, result, 1);
+            const entry = this.addEntry(file, document.uri.toString(), result, 1);
             run.status = 'done';
             this.logResult(result, options);
             // Without a results pane to click, the core is highlighted right away.
@@ -591,7 +606,7 @@ export class Analyzer implements vscode.Disposable {
                 this.log.appendLine(`${labelOf(mode)}: there are no more satisfying instances.`);
                 return 'exhausted';
             }
-            const next = this.addEntry(entry.file, result, entry.instanceNumber + 1, mode, entry.id);
+            const next = this.addEntry(entry.file, entry.source, result, entry.instanceNumber + 1, mode, entry.id);
             this.log.appendLine(`${labelOf(mode)}: instance ${next.instanceNumber} of "${result.command.text}" (${result.durationMs}ms).`);
             return next;
         } catch (error) {
@@ -623,9 +638,9 @@ export class Analyzer implements vscode.Disposable {
             : `No unsat core: the solver "${solver}" does not produce one, and this Alloy jar has no solver with unsat cores on this platform.`;
     }
 
-    private addEntry(file: string, result: SolvedResult, instanceNumber: number, enumeratedBy?: EnumerateMode, previousId?: number): ResultEntry {
+    private addEntry(file: string, source: string, result: SolvedResult, instanceNumber: number, enumeratedBy?: EnumerateMode, previousId?: number): ResultEntry {
         const entry: ResultEntry = {
-            id: this.nextEntryId++, file, solutionId: result.solutionId, result, instanceNumber, finishedAt: new Date(),
+            id: this.nextEntryId++, file, source, solutionId: result.solutionId, result, instanceNumber, finishedAt: new Date(),
             generation: this.generation, enumeratedBy, previousId
         };
         this.currentSolution = solutionKey(entry);
