@@ -1,16 +1,15 @@
 /**
- * The Alloy Analyzer webview: the results of executed commands (the
- * Analyzer's message pane) and the visualizer for an instance chosen there:
- * graph (the ported alloy4viz), tree, table and text views, the "new
- * solution" buttons, and the evaluator.
+ * The Alloy Analyzer webview: the visualizer for the instance a command
+ * found: graph (the ported alloy4viz), tree, table and text views, the
+ * "new solution" buttons, and the evaluator. The results of executed
+ * commands are in the output channel.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AlloyVisualizer, InstanceTree, normalizeState, readAlloyTrace } from './viz/index';
 import { readXmlStates } from './viz/core/reader';
 import { evaluate, getPref, handleHostMessage, post, saveText, setPref } from './host';
-import type { EnumerateMode, RunRecord, SolutionPayload, ToWebview } from './protocol';
-import { ResultsView } from './ResultsView';
+import type { EnumerateMode, SolutionPayload, ToWebview } from './protocol';
 import TraceTimeline from './viz/components/TraceTimeline';
 import { tupleRows } from './evalFormat';
 import { solutionXmlToResponse } from './xml';
@@ -32,8 +31,6 @@ interface EvalLine {
 
 const App: React.FC = () => {
     const [solution, setSolution] = useState<SolutionPayload | null>(null);
-    const [runs, setRuns] = useState<RunRecord[]>([]);
-    const [mode, setMode] = useState<'results' | 'instance'>('results');
     const [busy, setBusy] = useState<string | null>(null);
     /** Modes that found no more instances for the current solution. */
     const [exhausted, setExhausted] = useState<ReadonlySet<EnumerateMode>>(new Set());
@@ -45,6 +42,9 @@ const App: React.FC = () => {
     const [panes, setPanes] = useState(readPanes);
     useEffect(() => setPanes(readPanes()), [view]);
     const seenEntries = useRef(new Set<number>());
+    /** The exhausted modes of each solution, kept when Previous/Next go back to one. */
+    const exhaustedByEntry = useRef(new Map<number, ReadonlySet<EnumerateMode>>());
+    const shownEntry = useRef<number | undefined>(undefined);
     /** Runs a visualizer shortcut (Ctrl+N, Ctrl+T, ...) if its button is enabled; set on each render. */
     const shortcut = useRef<(mode: EnumerateMode) => void>(() => undefined);
 
@@ -53,20 +53,16 @@ const App: React.FC = () => {
             const m = event.data;
             if (handleHostMessage(m)) return;
             switch (m.type) {
-                case 'runs':
-                    setRuns(m.runs);
-                    break;
-                case 'showResults':
-                    setMode('results');
-                    break;
                 case 'solution': {
                     // Like the Analyzer, a new fork stays at the current state; anything else starts at state 0.
-                    const isNewFork = m.solution.enumeratedBy === 'fork' && !seenEntries.current.has(m.solution.entryId);
+                    // The shown solution sent again (it is no longer current) keeps its state too.
+                    const keepState = m.solution.entryId === shownEntry.current
+                        || (m.solution.enumeratedBy === 'fork' && !seenEntries.current.has(m.solution.entryId));
                     seenEntries.current.add(m.solution.entryId);
+                    shownEntry.current = m.solution.entryId;
                     setSolution(m.solution);
-                    setMode('instance');
-                    setExhausted(new Set());
-                    if (!isNewFork) setPosition(0);
+                    setExhausted(exhaustedByEntry.current.get(m.solution.entryId) ?? new Set());
+                    if (!keepState) setPosition(0);
                     break;
                 }
                 case 'busy':
@@ -78,9 +74,13 @@ const App: React.FC = () => {
                 case 'exhausted':
                     // Alloy caches the result of "next" and "new config": once that is exhausted,
                     // every mode is. Other modes only exhaust themselves.
-                    setExhausted((prev) => m.mode === 'next' || m.mode === 'config'
-                        ? new Set<EnumerateMode>(['next', 'config', 'trace', 'init', 'fork'])
-                        : new Set([...prev, m.mode]));
+                    setExhausted((prev) => {
+                        const next = m.mode === 'next' || m.mode === 'config'
+                            ? new Set<EnumerateMode>(['next', 'config', 'trace', 'init', 'fork'])
+                            : new Set([...prev, m.mode]);
+                        if (shownEntry.current !== undefined) exhaustedByEntry.current.set(shownEntry.current, next);
+                        return next;
+                    });
                     break;
             }
         };
@@ -103,7 +103,7 @@ const App: React.FC = () => {
     }, [solution]);
 
     // ← and → step through the states of a trace in every view, as in the Analyzer.
-    const temporalShown = mode === 'instance' && !!parsed?.trace?.isTemporal;
+    const temporalShown = !!parsed?.trace?.isTemporal;
     useEffect(() => {
         if (!temporalShown) return;
         const onKey = (e: KeyboardEvent) => {
@@ -124,25 +124,11 @@ const App: React.FC = () => {
         setPref('view', v);
     };
 
-    if (mode === 'results' || !solution) {
-        const running = runs.some((r) => r.status === 'running');
+    if (!solution) {
         return (
             <div className='alloy-app'>
-                <div className='alloy-header'>
-                    <div className='alloy-title'><b>Results</b></div>
-                    <div className='alloy-actions'>
-                        {solution && (
-                            <button onClick={() => setMode('instance')} title={`Back to ${solution.commandText}`}>
-                                {solution.isCheck ? 'Counterexample' : 'Instance'} ›
-                            </button>
-                        )}
-                        <button disabled={runs.length === 0 || running} onClick={() => post({ type: 'clearResults' })} title='Clear the results'>
-                            Clear
-                        </button>
-                    </div>
-                </div>
-                <div className='alloy-body'>
-                    <ResultsView runs={runs} shownEntryId={solution?.entryId} />
+                <div className='alloy-empty'>
+                    No instance yet. Execute a run or check command; the results are in the <a href='#' onClick={(e) => { e.preventDefault(); post({ type: 'showOutput' }); }}>Output</a> panel.
                 </div>
             </div>
         );
@@ -157,8 +143,11 @@ const App: React.FC = () => {
         ? [state, normalizeState(position + 1, trace.traceLength, trace.loopState)]
         : [state];
     const canEnumerate = solution.current && solution.incremental && !busy;
+    const { previousEntryId, nextEntryId } = solution;
     const disabledReason = !solution.current
-        ? 'Only the most recent solution can be enumerated. Execute the command again.'
+        ? nextEntryId !== undefined
+            ? 'Only the most recent solution can be enumerated. Use Next to go to it.'
+            : 'Only the most recent solution can be enumerated. Execute the command again.'
         : !solution.incremental
             ? 'The selected solver cannot enumerate solutions.'
             : busy ? 'The analyzer is busy.' : undefined;
@@ -175,11 +164,23 @@ const App: React.FC = () => {
         return undefined;
     };
 
+    // Solutions already found are shown again without the solver: Previous goes back
+    // to the one this was found from, Next forward to the one found from this.
+    const showEntry = (entryId: number) => post({ type: 'showInstance', entryId });
+
     // Alloy's shortcuts: Ctrl+N for a static instance; Ctrl+(Shift+)C, T, I, F for a trace.
     shortcut.current = (m: EnumerateMode) => {
-        if (mode !== 'instance' || isMeta || (m === 'next') === isTemporal) return;
-        if (canEnumerate && !disabledReason && !modeBlocked(m)) enumerate(m);
+        if (isMeta || (m === 'next') === isTemporal) return;
+        if (m === 'next' && nextEntryId !== undefined) {
+            if (!busy) showEntry(nextEntryId);
+        } else if (canEnumerate && !disabledReason && !modeBlocked(m)) enumerate(m);
     };
+
+    const historyButton = (label: string, entryId: number | undefined, title: string, none: string) => (
+        <button disabled={entryId === undefined || !!busy} title={busy ? 'The analyzer is busy.' : entryId === undefined ? none : title} onClick={() => entryId !== undefined && showEntry(entryId)}>
+            {label}
+        </button>
+    );
 
     const enumButton = (mode: EnumerateMode, label: string, title: string) => {
         const blocked = disabledReason ?? modeBlocked(mode);
@@ -193,7 +194,6 @@ const App: React.FC = () => {
     return (
         <div className='alloy-app'>
             <div className='alloy-header'>
-                <button className='alloy-back' onClick={() => setMode('results')} title='Back to the results'>‹ Results</button>
                 <div className='alloy-title' title={solution.commandText}>
                     <span className={solution.isCheck ? 'alloy-badge check' : 'alloy-badge run'}>{isMeta ? 'Metamodel' : solution.isCheck ? 'Counterexample' : 'Instance'}</span>
                     <a href='#' onClick={(e) => { e.preventDefault(); post({ type: 'showSource' }); }} title={`Open ${solution.fileName}`}>
@@ -210,13 +210,17 @@ const App: React.FC = () => {
                     ))}
                 </div>}
                 {!isMeta && <div className='alloy-actions'>
+                    {historyButton('Previous', previousEntryId, 'Show the previous solution again', 'This is the first solution of the command.')}
                     {isTemporal ? (
                         <>
+                            {historyButton('Next', nextEntryId, 'Show the next solution again', 'This is the most recent solution: use New Config, New Trace, New Init or New Fork for another.')}
                             {enumButton('config', 'New Config', 'Show a new configuration (the static relations change)')}
                             {enumButton('trace', 'New Trace', 'Show a new trace with the same configuration')}
                             {enumButton('init', 'New Init', 'Show a trace with a new initial state')}
                             {enumButton('fork', 'New Fork', `Show a trace that branches off after state ${state}`)}
                         </>
+                    ) : nextEntryId !== undefined ? (
+                        historyButton('Next', nextEntryId, 'Show the next solution again', '')
                     ) : (
                         enumButton('next', 'Next', 'Show a new solution')
                     )}
@@ -236,7 +240,11 @@ const App: React.FC = () => {
                 </div>}
             </div>
             {!solution.current && !isMeta && (
-                <div className='alloy-banner'>This is an earlier result. New solutions and the evaluator need the most recent one: execute the command again.</div>
+                <div className='alloy-banner'>
+                    {nextEntryId !== undefined
+                        ? 'This is an earlier solution. New solutions and the evaluator need the most recent one: use Next to go to it.'
+                        : 'This is an earlier result. New solutions and the evaluator need the most recent one: execute the command again.'}
+                </div>
             )}
             {exhausted.size > 0 && (
                 <div className='alloy-banner'>

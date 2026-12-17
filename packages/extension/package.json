@@ -79,7 +79,7 @@
             },
             {
                 "command": "alloy.showResults",
-                "title": "Show Results",
+                "title": "Show Results (Output)",
                 "icon": "$(output)",
                 "category": "Alloy"
             },
@@ -448,14 +448,26 @@
                     },
                     "alloy.analyzer.autoVisualize": {
                         "type": "boolean",
-                        "default": false,
+                        "default": true,
                         "order": 24,
-                        "markdownDescription": "Show the instance or counterexample as soon as a command finds one. When off (the Alloy Analyzer's default), open it from the **Instance** / **Counterexample** link in the results."
+                        "markdownDescription": "Show the instance or counterexample in the visualizer as soon as a command finds one. When off, open it with **Alloy: Show Latest Instance**. The results are always in the **Alloy Analyzer** output channel."
+                    },
+                    "alloy.analyzer.revealOutput": {
+                        "type": "string",
+                        "enum": ["always", "noInstance", "never"],
+                        "enumDescriptions": [
+                            "Show the output channel whenever a command starts.",
+                            "Show the output channel when a command ends without opening the visualizer: no instance, an error, blocking warnings, or a file written.",
+                            "Never show the output channel on its own. Open it with Alloy: Show Results (Output) or the status bar item."
+                        ],
+                        "default": "noInstance",
+                        "order": 25,
+                        "markdownDescription": "When to show the **Alloy Analyzer** output channel, where the results of executed commands are."
                     },
                     "alloy.analyzer.showJavaLog": {
                         "type": "boolean",
                         "default": false,
-                        "order": 25,
+                        "order": 26,
                         "description": "Copy Alloy's own Java log output to the Alloy Analyzer output channel (for troubleshooting)."
                     }
                 }

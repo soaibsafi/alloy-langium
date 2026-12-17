@@ -128,6 +128,25 @@ describe.skipIf(!enabled)('Alloy bridge', () => {
         expect(trace.tables![0]).toContain('this/Node');
     }, 60_000);
 
+    it('formats the tables with the atom names of the instance, fields included', async () => {
+        // With subsigs Kodkod's atoms (Person$0) differ from the instance's (Man$0):
+        // the tables must use the latter, or every field cell comes out empty.
+        const text = [
+            'abstract sig Person { father: lone Man }',
+            'sig Man extends Person { wife: lone Woman }',
+            'sig Woman extends Person { husband: lone Man }',
+            'fact { wife = ~husband }',
+            'fact { no p: Person | p in p.^father }',
+            'run { some father and some wife } for 3'
+        ].join('\n');
+        const result = await execute(0, text) as SolvedResult;
+        expect(result.satisfiable).toBe(true);
+        const table = result.tables![0];
+        expect(table).not.toContain('Person$');
+        const husband = /this\/Woman<:husband=\{(\w+\$\d+)->(\w+\$\d+)/.exec(result.texts![0])!;
+        expect(table).toMatch(new RegExp(`│${husband[1].replace('$', '\\$')}\\s*│${husband[2].replace('$', '\\$')}\\s*│`));
+    }, 60_000);
+
     it('writes the metamodel', async () => {
         const { xml } = await bridge.metamodel(model, {}, DEFAULT_OPTIONS);
         expect(xml).toContain('metamodel="yes"');

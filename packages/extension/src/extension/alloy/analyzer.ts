@@ -1,7 +1,8 @@
 /**
  * The Alloy Analyzer inside VS Code: executes run/check commands through the
- * Java bridge, keeps the results as the Analyzer's message pane does, reports
- * errors and unsat cores in the editor, and feeds the visualizer.
+ * Java bridge, writes the results to the output channel as the Analyzer's
+ * message pane words them, reports errors and unsat cores in the editor, and
+ * shows instances in the visualizer.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -20,7 +21,6 @@ import {
 import { scanCommands, type ScannedCommand } from './commands-scanner.js';
 import { describeOptions, readAnalyzerOptions, type AnalyzerOptions } from './options.js';
 import { ALLOY_RELEASE, MIN_JAVA_VERSION, downloadAlloy, findJava, resolveAlloyJar } from './runtime.js';
-import type { RunRecord, SourcePos } from '../../webview/protocol.js';
 
 export const CONFIG = 'alloy';
 
@@ -38,6 +38,8 @@ export interface ResultEntry {
     generation: number
     /** How it was found from the previous solution; absent for a command's first solution. */
     enumeratedBy?: EnumerateMode
+    /** The entry this one was enumerated from, for "Previous"; absent for a command's first solution. */
+    previousId?: number
     /** The metamodel rather than an instance. */
     isMetamodel?: boolean
 }
@@ -46,14 +48,21 @@ export interface ResultEntry {
 const DEFAULT_COMMAND: ScannedCommand = { index: 0, kind: 'run', name: 'Default', line: -1, character: 0, text: 'run {} (default command)' };
 
 export interface AnalyzerListener {
-    /** The message pane changed; `reveal` when a new execution starts. */
-    onRuns(runs: readonly RunRecord[], reveal: boolean): void
-    /** A command found an instance and the user wants it shown right away. */
+    /** A command found an instance (or the metamodel was made): show it in the visualizer. */
     onAutoVisualize(entry: ResultEntry): void
+    /** A command was executed, so an instance shown before can no longer be explored. */
+    onExecuted(): void
     onBusy(busy: boolean, label?: string): void
 }
 
-const MAX_RUNS = 200;
+/** How one executed command ended, for the status bar. The details go to the output channel. */
+interface RunOutcome {
+    status: 'running' | 'done' | 'transformed' | 'error' | 'warnings' | 'stopped'
+    error?: string
+    outputPath?: string
+}
+
+const MAX_RESULTS = 200;
 
 export class Analyzer implements vscode.Disposable {
     private bridge: Bridge | undefined;
@@ -73,10 +82,6 @@ export class Analyzer implements vscode.Disposable {
     private readonly disposables: vscode.Disposable[] = [];
     private entries: ResultEntry[] = [];
     private nextEntryId = 1;
-    private runs: RunRecord[] = [];
-    private nextRunId = 1;
-    private nextBatch = 1;
-    private currentRun: RunRecord | undefined;
     /** Counts bridge processes; with the solution id it identifies the bridge's current solution. */
     private generation = 0;
     /** The solution the bridge holds (`generation:solutionId`), the only one that can be explored. */
@@ -110,16 +115,21 @@ export class Analyzer implements vscode.Disposable {
         return this.entries;
     }
 
-    get runRecords(): readonly RunRecord[] {
-        return this.runs;
-    }
-
-    get isRunning(): boolean {
-        return this.running;
-    }
-
     entry(id: number): ResultEntry | undefined {
         return this.entries.find(e => e.id === id);
+    }
+
+    /** The solution `entry` was enumerated from, if it is still kept. */
+    previousOf(entry: ResultEntry): ResultEntry | undefined {
+        return entry.previousId === undefined ? undefined : this.entry(entry.previousId);
+    }
+
+    /**
+     * The solution enumerated from `entry`, if there is one. Only the newest
+     * solution can be enumerated, so a command's solutions form one chain.
+     */
+    nextOf(entry: ResultEntry): ResultEntry | undefined {
+        return this.entries.find(e => e.previousId === entry.id);
     }
 
     /** Whether the bridge still holds this result's solution, so it can be enumerated and evaluated. */
@@ -127,10 +137,19 @@ export class Analyzer implements vscode.Disposable {
         return this.bridge?.isAlive === true && this.currentSolution === solutionKey(entry);
     }
 
-    clearRuns(): void {
-        if (this.running) return;
-        this.runs = [];
-        this.listener?.onRuns(this.runs, false);
+    /** Shows the output channel, where the results are. */
+    showOutput(): void {
+        this.log.show(true);
+    }
+
+    /**
+     * Shows the output channel on its own, as alloy.analyzer.revealOutput says:
+     * `always` when a command starts, `noInstance` when it ends without
+     * opening the visualizer, `never` not at all.
+     */
+    private revealOutput(when: 'start' | 'noInstance'): void {
+        const setting = vscode.workspace.getConfiguration(CONFIG).get<string>('analyzer.revealOutput', 'noInstance');
+        if (setting === (when === 'start' ? 'always' : 'noInstance')) this.log.show(true);
     }
 
     dispose(): void {
@@ -225,14 +244,9 @@ export class Analyzer implements vscode.Disposable {
         }
     }
 
-    /** Progress from the solver goes to the log and to the execution's message. */
+    /** Progress from the solver ("Executing ...", options, variables and clauses) goes to the output channel. */
     private onBridgeLog(text: string): void {
         this.log.appendLine(text);
-        const run = this.currentRun;
-        if (run && !text.startsWith('Executing ')) {
-            run.lines.push(text.trim());
-            this.listener?.onRuns(this.runs, false);
-        }
     }
 
     private logStderr(text: string): void {
@@ -420,12 +434,8 @@ export class Analyzer implements vscode.Disposable {
         const config = vscode.workspace.getConfiguration(CONFIG);
         const options = readAnalyzerOptions(k => config.get(k));
         const file = this.fileFor(document);
-        const run: RunRecord = {
-            id: this.nextRunId++, batch: this.nextBatch++, fileName: path.basename(document.uri.path),
-            startedAt: new Date().toLocaleTimeString(), commandText: 'Show metamodel', isCheck: false, lines: [], status: 'running'
-        };
-        this.runs.push(run);
-        this.listener?.onRuns(this.runs, true);
+        this.log.appendLine('');
+        this.log.appendLine(`=== ${path.basename(file)} — ${new Date().toLocaleString()}: Show Metamodel`);
         try {
             const { xml, durationMs } = await bridge.metamodel(file, this.openModelTexts(document, file), options);
             const result: SolvedResult = {
@@ -437,14 +447,10 @@ export class Analyzer implements vscode.Disposable {
                 generation: this.generation, isMetamodel: true
             };
             this.entries.push(entry);
-            run.status = 'metamodel';
-            run.entryId = entry.id;
-            run.durationMs = durationMs;
-            this.listener?.onRuns(this.runs, false);
             this.listener?.onAutoVisualize(entry);
         } catch (error) {
-            this.reportError(document, error, run);
-            this.listener?.onRuns(this.runs, false);
+            this.reportError(document, error, { status: 'running' });
+            this.revealOutput('noInstance');
         }
     }
 
@@ -482,10 +488,10 @@ export class Analyzer implements vscode.Disposable {
         void vscode.commands.executeCommand('setContext', 'alloy.running', true);
         this.log.appendLine('');
         this.log.appendLine(`=== ${path.basename(file)} — ${new Date().toLocaleString()} (${describeOptions(options)})`);
+        this.revealOutput('start');
         if (commands.length === 1) this.latest = { uri: document.uri.toString(), command: commands[0] };
-        const batch = this.nextBatch++;
         const entries: ResultEntry[] = [];
-        let first = true;
+        let lastRun: RunOutcome | undefined;
         try {
             await vscode.window.withProgress({
                 location: vscode.ProgressLocation.Window,
@@ -494,19 +500,13 @@ export class Analyzer implements vscode.Disposable {
                 for (const command of commands) {
                     if (this.stopRequested) break;
                     progress.report({ message: command.text });
-                    this.setStatus(`$(sync~spin) Alloy: ${command.kind} ${command.name || ''}`.trim(), `Executing ${command.text}. Click to show the results.`);
+                    this.setStatus(`$(sync~spin) Alloy: ${command.kind} ${command.name || ''}`.trim(), `Executing ${command.text}. Click to show the output.`);
                     this.listener?.onBusy(true, command.text);
-                    const run = this.startRun(batch, file, document, command);
-                    this.listener?.onRuns(this.runs, first);
-                    first = false;
+                    const run: RunOutcome = { status: 'running' };
+                    lastRun = run;
                     const entry = await this.executeOne(bridge, document, file, files, command, options, run);
-                    this.currentRun = undefined;
-                    this.listener?.onRuns(this.runs, false);
                     if (entry) {
                         entries.push(entry);
-                        if (commands.length === 1 && entry.result.satisfiable && config.get<boolean>('analyzer.autoVisualize', false)) {
-                            this.listener?.onAutoVisualize(entry);
-                        }
                     } else if (this.stopRequested || run.status === 'warnings' || run.status === 'stopped' || !bridge.isAlive) {
                         // Like the Analyzer, Execute All goes on after a failed command, but not
                         // when warnings block the model or the analysis was stopped.
@@ -515,46 +515,30 @@ export class Analyzer implements vscode.Disposable {
                 }
             });
         } finally {
-            if (this.currentRun) {
-                this.currentRun.status = 'stopped';
-                this.currentRun = undefined;
-                this.listener?.onRuns(this.runs, false);
-            }
+            if (lastRun?.status === 'running') lastRun.status = 'stopped';
             this.running = false;
             this.listener?.onBusy(false);
             void vscode.commands.executeCommand('setContext', 'alloy.running', false);
             const last = entries[entries.length - 1];
-            const lastRun = this.runs[this.runs.length - 1];
             if (this.stopRequested) this.setStatus('$(debug-stop) Alloy: stopped', 'The analysis was stopped', 'warning');
-            else if (lastRun?.status === 'error') this.setStatus('$(error) Alloy: error', `${lastRun.error?.message ?? 'Error'} Click to show the results.`);
-            else if (lastRun?.status === 'transformed') this.setStatus('$(file) Alloy: file written', `File written to ${lastRun.outputPath}. Click to show the results.`);
-            else if (last) this.setStatus(`${outcome(last.result).icon} Alloy: ${outcome(last.result).short}`, `${outcome(last.result).long} Click to show the results.`);
+            else if (lastRun?.status === 'error') this.setStatus('$(error) Alloy: error', `${lastRun.error ?? 'Error'} Click to show the output.`);
+            else if (lastRun?.status === 'transformed') this.setStatus('$(file) Alloy: file written', `File written to ${lastRun.outputPath}. Click to show the output.`);
+            else if (last) this.setStatus(`${outcome(last.result).icon} Alloy: ${outcome(last.result).short}`, `${outcome(last.result).long} Click to show the output.`);
             else this.statusBar.hide();
+        }
+        // The visualizer shows the instance found (with Execute All, the last one).
+        const found = [...entries].reverse().find(e => e.result.satisfiable);
+        if (found && !this.stopRequested && config.get<boolean>('analyzer.autoVisualize', true)) {
+            this.listener?.onAutoVisualize(found);
+        } else {
+            this.listener?.onExecuted();
+            // The result is only in the output channel (unless the user stopped the analysis).
+            if (!this.stopRequested) this.revealOutput('noInstance');
         }
         return entries;
     }
 
-    private startRun(batch: number, file: string, document: vscode.TextDocument, command: ScannedCommand): RunRecord {
-        const run: RunRecord = {
-            id: this.nextRunId++,
-            batch,
-            fileName: path.basename(document.uri.scheme === 'file' ? file : document.uri.path),
-            startedAt: new Date().toLocaleTimeString(),
-            commandText: command.text,
-            isCheck: command.kind === 'check',
-            commandPos: command.line >= 0
-                ? { file: document.uri.scheme === 'file' ? file : '', line: command.line + 1, col: command.character + 1, line2: command.line + 1, col2: command.character + 1 }
-                : undefined,
-            lines: [],
-            status: 'running'
-        };
-        this.runs.push(run);
-        if (this.runs.length > MAX_RUNS) this.runs.splice(0, this.runs.length - MAX_RUNS);
-        this.currentRun = run;
-        return run;
-    }
-
-    private async executeOne(bridge: Bridge, document: vscode.TextDocument, file: string, files: Record<string, string>, command: ScannedCommand, options: AnalyzerOptions, run: RunRecord): Promise<ResultEntry | undefined> {
+    private async executeOne(bridge: Bridge, document: vscode.TextDocument, file: string, files: Record<string, string>, command: ScannedCommand, options: AnalyzerOptions, run: RunOutcome): Promise<ResultEntry | undefined> {
         // The bridge drops its solution when it starts a new command.
         this.currentSolution = undefined;
         try {
@@ -563,7 +547,6 @@ export class Analyzer implements vscode.Disposable {
             if (result.status === 'warnings') {
                 this.reportWarnings(document, result.warnings);
                 run.status = 'warnings';
-                run.warnings = result.warnings.map(w => ({ message: w.message, pos: this.sourcePos(w.pos, document) }));
                 this.log.appendLine(`Analysis stopped: ${result.warnings.length} warning(s). Fix them, or enable "alloy.analyzer.allowWarnings".`);
                 return undefined;
             }
@@ -571,36 +554,18 @@ export class Analyzer implements vscode.Disposable {
             if (result.warnings?.length && !this.batchWarningsReported) {
                 this.batchWarningsReported = true;
                 this.reportWarnings(document, result.warnings);
-                run.warnings = result.warnings.map(w => ({ message: w.message, pos: this.sourcePos(w.pos, document) }));
             }
             if (result.status === 'transformed') {
                 run.status = 'transformed';
                 run.outputPath = result.output;
-                run.commandText = result.command.text;
-                run.label = result.command.label;
-                run.durationMs = result.durationMs;
                 this.log.appendLine(`   File written to ${result.output}. ${result.durationMs}ms.`);
                 return undefined;
             }
             const entry = this.addEntry(file, result, 1);
-            run.commandText = result.command.text;
-            run.label = result.command.label;
-            run.isCheck = result.command.check;
-            run.expects = result.command.expects;
-            run.commandPos = this.sourcePos(result.command.pos, document) ?? run.commandPos;
-            run.durationMs = result.durationMs;
-            run.entryId = entry.id;
-            run.status = result.satisfiable ? 'sat' : 'unsat';
-            if (!result.satisfiable) {
-                // As in the Analyzer, the core is highlighted when its link is clicked.
-                const located = result.core?.primary.length ?? 0;
-                run.coreSize = located > 0 ? (result.coreMinimized?.after ?? located) : 0;
-                if (located > 0 && result.coreMinimized && result.coreMinimized.before > result.coreMinimized.after) {
-                    run.coreBefore = result.coreMinimized.before;
-                }
-                if (!run.coreSize) run.noCoreReason = result.coreAvailable ? 'No unsat core is available in this case.' : this.noCoreHint(options.solver);
-            }
-            this.logResult(result);
+            run.status = 'done';
+            this.logResult(result, options);
+            // Without a results pane to click, the core is highlighted right away.
+            if (!result.satisfiable && result.core && result.core.primary.length > 0) this.showCore(result);
             return entry;
         } catch (error) {
             this.reportError(document, error, run);
@@ -626,7 +591,7 @@ export class Analyzer implements vscode.Disposable {
                 this.log.appendLine(`${labelOf(mode)}: there are no more satisfying instances.`);
                 return 'exhausted';
             }
-            const next = this.addEntry(entry.file, result, entry.instanceNumber + 1, mode);
+            const next = this.addEntry(entry.file, result, entry.instanceNumber + 1, mode, entry.id);
             this.log.appendLine(`${labelOf(mode)}: instance ${next.instanceNumber} of "${result.command.text}" (${result.durationMs}ms).`);
             return next;
         } catch (error) {
@@ -650,33 +615,6 @@ export class Analyzer implements vscode.Disposable {
         }
     }
 
-    // ------------------------------------------------------------------ links in the message pane
-
-    /** The "Core" link: highlights the unsat core of a result in the editor. */
-    async revealCore(entryId: number): Promise<void> {
-        const entry = this.entry(entryId);
-        if (!entry?.result.core) return;
-        this.showCore(entry.result);
-        const first = entry.result.core.primary[0];
-        if (first) await this.revealPos(first);
-    }
-
-    /** Opens a source position (a Predicate/Assertion, error or warning link). */
-    async revealPos(pos: SourcePos): Promise<void> {
-        if (!pos.file) return;
-        const range = toRange(pos);
-        await vscode.window.showTextDocument(vscode.Uri.file(pos.file), { selection: range, viewColumn: vscode.ViewColumn.One, preserveFocus: false });
-    }
-
-    /** Opens a file written by a transformer solver. */
-    async openOutput(file: string): Promise<void> {
-        if (!fs.existsSync(file)) {
-            void vscode.window.showWarningMessage(`${file} no longer exists.`);
-            return;
-        }
-        await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true, viewColumn: vscode.ViewColumn.One });
-    }
-
     /** Why there is no core, naming the solvers of this jar that would give one. */
     private noCoreHint(solver: string): string {
         const provers = this.info?.solvers.filter(s => s.prover && s.present).map(s => s.id) ?? [];
@@ -685,56 +623,60 @@ export class Analyzer implements vscode.Disposable {
             : `No unsat core: the solver "${solver}" does not produce one, and this Alloy jar has no solver with unsat cores on this platform.`;
     }
 
-    private addEntry(file: string, result: SolvedResult, instanceNumber: number, enumeratedBy?: EnumerateMode): ResultEntry {
+    private addEntry(file: string, result: SolvedResult, instanceNumber: number, enumeratedBy?: EnumerateMode, previousId?: number): ResultEntry {
         const entry: ResultEntry = {
             id: this.nextEntryId++, file, solutionId: result.solutionId, result, instanceNumber, finishedAt: new Date(),
-            generation: this.generation, enumeratedBy
+            generation: this.generation, enumeratedBy, previousId
         };
         this.currentSolution = solutionKey(entry);
         this.entries.push(entry);
-        if (this.entries.length > MAX_RUNS) this.entries.splice(0, this.entries.length - MAX_RUNS);
+        if (this.entries.length > MAX_RESULTS) this.entries.splice(0, this.entries.length - MAX_RESULTS);
         return entry;
     }
 
-    private logResult(result: SolvedResult): void {
+    /** The outcome, worded as in the Alloy Analyzer's message pane, with the unsat core. */
+    private logResult(result: SolvedResult, options: AnalyzerOptions): void {
         this.log.appendLine(`   ${outcome(result).long} ${result.durationMs}ms.`);
-        if (!result.satisfiable && result.core && result.core.primary.length > 0) {
-            this.log.appendLine(`   Core contains ${result.core.primary.length} top-level formulas.`);
+        if (result.satisfiable) return;
+        const located = result.core?.primary.length ?? 0;
+        if (located > 0) {
+            const size = result.coreMinimized?.after ?? located;
+            const before = result.coreMinimized && result.coreMinimized.before > size ? ` (minimized from ${result.coreMinimized.before})` : '';
+            this.log.appendLine(`   Core contains ${size} top-level formula${size === 1 ? '' : 's'}${before}, highlighted in the editor.`);
+        } else {
+            this.log.appendLine(`   ${result.coreAvailable ? 'No unsat core is available in this case.' : this.noCoreHint(options.solver)}`);
         }
     }
 
     // ------------------------------------------------------------------ diagnostics & core
 
-    private reportError(document: vscode.TextDocument, error: unknown, run: RunRecord): void {
+    private reportError(document: vscode.TextDocument, error: unknown, run: RunOutcome): void {
         if (error instanceof BridgeExitedError) {
             run.status = 'stopped';
             if (!error.killed) {
                 run.status = 'error';
-                run.error = { message: error.message, kind: 'bridge' };
+                run.error = error.message;
                 this.log.appendLine(error.message);
             }
             return;
         }
         const message = error instanceof Error ? error.message : String(error);
-        this.log.appendLine(`   Error: ${message}`);
         run.status = 'error';
-        if (error instanceof BridgeError) {
-            run.error = { message, kind: error.kind, pos: this.sourcePos(error.pos, document) };
-            if (error.pos) {
-                const uri = this.uriFor(error.pos.file, document);
-                const diagnostic = new vscode.Diagnostic(toRange(error.pos), message, vscode.DiagnosticSeverity.Error);
-                diagnostic.source = 'Alloy Analyzer';
-                this.diagnostics.set(uri, [...(this.diagnostics.get(uri) ?? []), diagnostic]);
-            }
-        } else {
-            run.error = { message, kind: 'fatal' };
+        run.error = message;
+        const pos = error instanceof BridgeError ? error.pos : undefined;
+        this.log.appendLine(`   Error: ${message}${pos ? ` (${this.where(pos, document)})` : ''}`);
+        if (pos) {
+            const uri = this.uriFor(pos.file, document);
+            const diagnostic = new vscode.Diagnostic(toRange(pos), message, vscode.DiagnosticSeverity.Error);
+            diagnostic.source = 'Alloy Analyzer';
+            this.diagnostics.set(uri, [...(this.diagnostics.get(uri) ?? []), diagnostic]);
         }
     }
 
     private reportWarnings(document: vscode.TextDocument, warnings: BridgeWarning[]): void {
         const byUri = new Map<string, { uri: vscode.Uri, list: vscode.Diagnostic[] }>();
         for (const w of warnings) {
-            this.log.appendLine(`   Warning: ${w.message}`);
+            this.log.appendLine(`   Warning: ${w.message}${w.pos ? ` (${this.where(w.pos, document)})` : ''}`);
             if (!w.pos) continue;
             const uri = this.uriFor(w.pos.file, document);
             const d = new vscode.Diagnostic(toRange(w.pos), w.message, vscode.DiagnosticSeverity.Warning);
@@ -813,15 +755,14 @@ export class Analyzer implements vscode.Disposable {
         return vscode.Uri.file(file);
     }
 
-    /** A bridge position for the webview; untitled models have no file to open. */
-    private sourcePos(p: Pos | null | undefined, document: vscode.TextDocument): SourcePos | undefined {
-        if (!p) return undefined;
+    /** A position for the output channel: `file:line:col` (a link there), or the line of an untitled model. */
+    private where(p: Pos, document: vscode.TextDocument): string {
         const uri = this.uriFor(p.file, document);
-        return { file: uri.scheme === 'file' ? uri.fsPath : '', line: p.line, col: p.col, line2: p.line2, col2: p.col2 };
+        return uri.scheme === 'file' ? `${uri.fsPath}:${p.line}:${p.col}` : `line ${p.line}, column ${p.col}`;
     }
 }
 
-function toRange(p: Pos | SourcePos): vscode.Range {
+function toRange(p: Pos): vscode.Range {
     // Alloy positions are 1-based and the end column is inclusive.
     const start = new vscode.Position(Math.max(0, p.line - 1), Math.max(0, p.col - 1));
     const end = new vscode.Position(Math.max(0, p.line2 - 1), Math.max(0, p.col2));

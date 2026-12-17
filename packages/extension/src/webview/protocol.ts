@@ -2,15 +2,6 @@
 
 export type EnumerateMode = 'next' | 'config' | 'trace' | 'init' | 'fork';
 
-/** A source position, 1-based like Alloy's (end column inclusive). */
-export interface SourcePos {
-    file: string
-    line: number
-    col: number
-    line2: number
-    col2: number
-}
-
 export interface SolutionPayload {
     /** Identifies the result; a new id means a new instance. */
     entryId: number
@@ -34,50 +25,16 @@ export interface SolutionPayload {
     hasConfigs: boolean
     /** How this solution was found from the previous one; absent for a command's first solution. */
     enumeratedBy?: EnumerateMode
+    /** The solution this one was found from, for "Previous" (shown with showInstance). */
+    previousEntryId?: number
+    /** The solution already found from this one, so "Next" shows it instead of solving again. */
+    nextEntryId?: number
     /** The metamodel (sigs and fields) rather than an instance. */
     isMetamodel?: boolean
 }
 
-/**
- * One executed command, as the Analyzer reports it in its message pane:
- * "Executing ...", the solver's statistics, then the outcome with links.
- */
-export interface RunRecord {
-    id: number
-    /** Commands executed together (one "Execute" or "Execute All") share a batch. */
-    batch: number
-    fileName: string
-    startedAt: string
-    commandText: string
-    isCheck: boolean
-    /** Where the command is, for the Predicate/Assertion link. */
-    commandPos?: SourcePos
-    /** Progress lines from the solver (options, variables and clauses, minimization). */
-    lines: string[]
-    status: 'running' | 'sat' | 'unsat' | 'transformed' | 'metamodel' | 'error' | 'warnings' | 'stopped'
-    /** The run/check label, e.g. the predicate or assertion name. */
-    label?: string
-    /** From the command's "expect": 1 satisfiable, 0 unsatisfiable, -1 none. */
-    expects?: number
-    durationMs?: number
-    /** The result to show for the "Instance"/"Counterexample" and "Core" links. */
-    entryId?: number
-    /** Number of top-level formulas in the unsat core; 0 when there is none. */
-    coreSize?: number
-    /** The core's size before minimization, when it was minimized. */
-    coreBefore?: number
-    /** Why there is no core, when the command is unsatisfiable. */
-    noCoreReason?: string
-    /** The file a transformer solver (CNF, KK, electrod.elo) wrote. */
-    outputPath?: string
-    error?: { message: string, kind: string, pos?: SourcePos }
-    warnings?: { message: string, pos?: SourcePos }[]
-}
-
 export type ToWebview =
-    | { type: 'runs', runs: RunRecord[] }
     | { type: 'solution', solution: SolutionPayload }
-    | { type: 'showResults' }
     | { type: 'busy', busy: boolean, label?: string }
     | { type: 'exhausted', mode: EnumerateMode }
     | { type: 'evalResult', requestId: number, value?: string, error?: string }
@@ -93,12 +50,8 @@ export type ToWebview =
 export type FromWebview =
     | { type: 'ready' }
     | { type: 'showInstance', entryId: number }
-    | { type: 'showCore', entryId: number }
-    | { type: 'goto', pos: SourcePos }
-    | { type: 'openFile', path: string }
-    | { type: 'stop' }
-    | { type: 'clearResults' }
-    | { type: 'openSetting', id: string }
+    /** Shows the output channel, where the results of executed commands are. */
+    | { type: 'showOutput' }
     | { type: 'enumerate', mode: EnumerateMode, state: number }
     | { type: 'eval', requestId: number, expr: string, state: number }
     | { type: 'confirm', requestId: number, message: string }

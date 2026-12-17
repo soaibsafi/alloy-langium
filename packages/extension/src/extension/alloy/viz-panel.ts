@@ -1,8 +1,7 @@
 /**
- * The Alloy Analyzer panel: one webview with the Analyzer's message pane
- * ("Results") and the visualizer. As in the Alloy Analyzer, instances are
- * shown on demand from the results' Instance/Counterexample links (or right
- * away with alloy.analyzer.autoVisualize).
+ * The Alloy Analyzer panel: the visualizer, in a webview. It shows an
+ * instance as soon as a command finds one (alloy.analyzer.autoVisualize);
+ * the results themselves go to the output channel.
  */
 import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
@@ -10,7 +9,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { EnumerateMode } from './bridge.js';
 import { outcome, type Analyzer, type AnalyzerListener, type ResultEntry } from './analyzer.js';
-import type { FromWebview, RunRecord, ToWebview } from '../../webview/protocol.js';
+import type { FromWebview, ToWebview } from '../../webview/protocol.js';
 
 const THEMES_KEY = 'alloy.viz.themes';
 const MAX_THEMES = 100;
@@ -20,34 +19,22 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
     private entry: ResultEntry | undefined;
     private ready = false;
     private queue: ToWebview[] = [];
-    private runsTimer: ReturnType<typeof setTimeout> | undefined;
 
     constructor(private readonly context: vscode.ExtensionContext, private readonly analyzer: Analyzer) {}
 
     dispose(): void {
-        if (this.runsTimer) clearTimeout(this.runsTimer);
         this.panel?.dispose();
     }
 
     // ------------------------------------------------------------------ analyzer events
 
-    onRuns(runs: readonly RunRecord[], reveal: boolean): void {
-        if (reveal) {
-            const panel = this.ensurePanel(false);
-            panel.reveal(panel.viewColumn ?? vscode.ViewColumn.Beside, true);
-            this.post({ type: 'showResults' });
-        }
-        if (!this.panel) return;
-        // Progress lines can come in bursts: send at most every 100ms.
-        if (this.runsTimer) return;
-        this.runsTimer = setTimeout(() => {
-            this.runsTimer = undefined;
-            this.post({ type: 'runs', runs: [...this.analyzer.runRecords] });
-        }, reveal ? 0 : 100);
-    }
-
     onAutoVisualize(entry: ResultEntry): void {
         this.show(entry, true);
+    }
+
+    onExecuted(): void {
+        // Re-send the shown instance: it is no longer current, so the visualizer says so.
+        if (this.panel && this.entry) this.post(this.solutionMessage(this.entry));
     }
 
     onBusy(busy: boolean, label?: string): void {
@@ -56,17 +43,9 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
 
     // ------------------------------------------------------------------ commands
 
-    /** Shows the results (the Analyzer's message pane). */
     /** A visualizer keyboard shortcut; the webview checks it the way it enables its buttons. */
     shortcut(mode: EnumerateMode): void {
         this.post({ type: 'shortcut', mode });
-    }
-
-    showResults(): void {
-        const panel = this.ensurePanel(true);
-        panel.reveal(panel.viewColumn ?? vscode.ViewColumn.Beside, false);
-        this.post({ type: 'runs', runs: [...this.analyzer.runRecords] });
-        this.post({ type: 'showResults' });
     }
 
     /** Shows the latest instance or counterexample, or tells the user there is none. */
@@ -105,6 +84,8 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
                 fileName: path.basename(entry.file),
                 hasConfigs: r.hasConfigs !== false,
                 enumeratedBy: entry.enumeratedBy,
+                previousEntryId: this.analyzer.previousOf(entry)?.id,
+                nextEntryId: this.analyzer.nextOf(entry)?.id,
                 isMetamodel: entry.isMetamodel
             }
         };
@@ -139,8 +120,8 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
     private post(message: ToWebview): void {
         if (!this.panel) return;
         if (!this.ready) {
-            // Keep only the newest of each kind while the webview loads.
-            if (message.type === 'solution' || message.type === 'runs' || message.type === 'showResults') {
+            // Keep only the newest solution while the webview loads.
+            if (message.type === 'solution') {
                 this.queue = this.queue.filter(m => m.type !== message.type);
             }
             this.queue.push(message);
@@ -154,8 +135,7 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
             case 'ready': {
                 this.ready = true;
                 const themes = this.context.globalState.get<Record<string, unknown>>(THEMES_KEY, {});
-                const initial: ToWebview[] = [{ type: 'themes', themes }, { type: 'runs', runs: [...this.analyzer.runRecords] }];
-                for (const q of [...initial, ...this.queue.filter(q => q.type !== 'runs')]) void this.panel?.webview.postMessage(q);
+                for (const q of [{ type: 'themes', themes } as ToWebview, ...this.queue]) void this.panel?.webview.postMessage(q);
                 this.queue = [];
                 break;
             }
@@ -165,23 +145,8 @@ export class AnalyzerPanel implements AnalyzerListener, vscode.Disposable {
                 else void vscode.window.showWarningMessage('This result is no longer available. Execute the command again.');
                 break;
             }
-            case 'showCore':
-                await this.analyzer.revealCore(m.entryId);
-                break;
-            case 'goto':
-                await this.analyzer.revealPos(m.pos);
-                break;
-            case 'openFile':
-                await this.analyzer.openOutput(m.path);
-                break;
-            case 'stop':
-                if (this.analyzer.isRunning) this.analyzer.stop();
-                break;
-            case 'clearResults':
-                this.analyzer.clearRuns();
-                break;
-            case 'openSetting':
-                await vscode.commands.executeCommand('workbench.action.openSettings', m.id);
+            case 'showOutput':
+                this.analyzer.showOutput();
                 break;
             case 'enumerate':
                 await this.enumerate(m.mode, m.state);

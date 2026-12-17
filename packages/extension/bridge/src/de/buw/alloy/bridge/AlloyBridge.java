@@ -6,6 +6,7 @@ import java.io.FileOutputStream;
 import java.io.InputStreamReader;
 import java.io.PrintStream;
 import java.io.PrintWriter;
+import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -25,13 +26,16 @@ import edu.mit.csail.sdg.alloy4.Pair;
 import edu.mit.csail.sdg.alloy4.Pos;
 import edu.mit.csail.sdg.alloy4.Util;
 import edu.mit.csail.sdg.alloy4.Version;
+import edu.mit.csail.sdg.alloy4.XMLNode;
 import edu.mit.csail.sdg.ast.Command;
 import edu.mit.csail.sdg.ast.Expr;
 import edu.mit.csail.sdg.ast.ExprVar;
+import edu.mit.csail.sdg.ast.Sig;
 import edu.mit.csail.sdg.parser.CompModule;
 import edu.mit.csail.sdg.parser.CompUtil;
 import edu.mit.csail.sdg.translator.A4Options;
 import edu.mit.csail.sdg.translator.A4Solution;
+import edu.mit.csail.sdg.translator.A4SolutionReader;
 import edu.mit.csail.sdg.translator.A4SolutionWriter;
 import edu.mit.csail.sdg.translator.TranslateAlloyToKodkod;
 import kodkod.engine.satlab.SATFactory;
@@ -447,6 +451,22 @@ public final class AlloyBridge {
         return all.get(index);
     }
 
+    /**
+     * The solution as read back from its XML, as the Analyzer's visualizer
+     * formats its Table view (VizGUI uses originalA4). In the solver's own
+     * solution, format() lists the sigs with Kodkod's atom names (Person$0)
+     * but evaluates the fields with the renamed atoms (Man$0), so the joins
+     * come out empty; in the read-back solution both are the same names.
+     * Falls back to the solver's solution if the XML cannot be read.
+     */
+    private static A4Solution reread(String xml, A4Solution sol) {
+        try {
+            return A4SolutionReader.read(new ArrayList<Sig>(), new XMLNode(new StringReader(xml)));
+        } catch (Throwable e) {
+            return sol;
+        }
+    }
+
     private static List<Object> describeCommands(CompModule module) {
         List<Object> list = new ArrayList<>();
         int i = 0;
@@ -483,10 +503,11 @@ public final class AlloyBridge {
             // Per state, as the visualizer's Text and Table views show them.
             List<Object> texts = new ArrayList<>();
             List<Object> tables = new ArrayList<>();
+            A4Solution tableSource = reread(sw.toString(), sol);
             for (int i = 0; i < sol.getTraceLength(); i++) {
                 texts.add(sol.toString(i));
                 try {
-                    tables.add(sol.format(i));
+                    tables.add(tableSource.format(i));
                 } catch (LinkageError e) {
                     tables.add(""); // older Alloy jars
                 }

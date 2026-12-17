@@ -90,7 +90,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         vscode.commands.registerCommand('alloy.viz.newTrace', () => viz.shortcut('trace')),
         vscode.commands.registerCommand('alloy.viz.newInit', () => viz.shortcut('init')),
         vscode.commands.registerCommand('alloy.viz.newFork', () => viz.shortcut('fork')),
-        vscode.commands.registerCommand('alloy.showResults', () => viz.showResults()),
+        vscode.commands.registerCommand('alloy.showResults', () => analyzer!.showOutput()),
         vscode.commands.registerCommand('alloy.selectSolver', () => analyzer!.selectSolver()),
         vscode.commands.registerCommand('alloy.downloadAlloy', () => analyzer!.downloadJar()),
         vscode.commands.registerCommand('alloy.selectAlloyJar', () => analyzer!.selectJar()),
