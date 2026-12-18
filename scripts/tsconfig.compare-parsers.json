@@ -1,0 +1,9 @@
+{
+    "extends": "../tsconfig.json",
+    "compilerOptions": {
+        "rootDir": ".",
+        "outDir": "../out"
+    },
+    "include": ["compare-parsers.ts", "compare-parsers-langium.ts"],
+    "references": [{ "path": "../packages/language/tsconfig.src.json" }]
+}
