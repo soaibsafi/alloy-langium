@@ -15,3 +15,9 @@ out/
 syntaxes/
 *.tsbuildinfo
 *.vsix
+
+# Alloy jar for local development and the bridge
+packages/lib/*.jar
+packages/extension/.cache/
+packages/extension/bridge/build/
+packages/extension/ThirdPartyNotices.txt
